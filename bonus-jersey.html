@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <link rel="preconnect" href="https://www.gstatic.com">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#034543">
+  <title>Hitung Baju Jersey — Harmoni</title>
+  <link rel="stylesheet" href="css/style.css?v=20261108a">
+  <style>
+    .bj-row { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-top:1px solid rgba(3,69,67,.07); font-size:13px; }
+    .bj-row:first-child { border-top:none; }
+    .bj-tot { font-size:28px; font-weight:800; color:var(--green); }
+    .bj-chip { display:inline-flex; gap:6px; align-items:center; padding:5px 10px; border-radius:999px; border:1.5px solid rgba(3,69,67,.15); font-size:12px; margin:3px; cursor:pointer; background:#fff; }
+    .bj-chip.ya { background:#ecfdf5; border-color:#059669; color:#047857; font-weight:700; }
+    .bj-chip.tidak { color:rgba(3,69,67,.45); text-decoration:line-through; }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <nav id="sidebar"></nav>
+  <main class="main">
+    <div style="margin-bottom:16px">
+      <p style="font-size:11px;color:var(--green);opacity:.4;letter-spacing:.06em;margin-bottom:4px">PRODUKSI</p>
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">👕 Hitung Baju Jersey</h1>
+      <p style="font-size:12px;color:rgba(3,69,67,.45);margin-top:3px">Total baju dari order Jersey yang <b>selesai</b> pada bulan yang dipilih — untuk bonus tim. Hanya baju yang dihitung: 1 set = 1 baju; celana, tambahan, logo, dll tidak dihitung.</p>
+    </div>
+    <div class="card" style="margin-bottom:14px;display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+      <div><label style="font-size:11px;color:rgba(3,69,67,.55)">Bulan selesai</label><input type="month" id="bulan" style="display:block"></div>
+      <div><label style="font-size:11px;color:rgba(3,69,67,.55)">Bonus per baju (opsional)</label><input type="text" inputmode="numeric" id="bonus" placeholder="Rp 0" style="display:block;width:140px"></div>
+      <div style="margin-left:auto;text-align:right"><div style="font-size:11px;color:rgba(3,69,67,.55)">Total baju</div><div class="bj-tot" id="total">–</div><div id="totalBonus" style="font-size:13px;font-weight:700;color:#047857"></div></div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-size:13px;font-weight:700;margin-bottom:4px">Item yang dihitung sebagai baju</div>
+      <div style="font-size:11px;color:rgba(3,69,67,.5);margin-bottom:6px">Ketuk untuk mengubah (hijau = dihitung). Otomatis: JERSEY…, ATASAN…, SATU SET…, BAJU…, KAOS… · tidak: CELANA, TAMBAHAN, logo, lambang, papan nama. Pengaturan disimpan untuk bulan berikutnya.</div>
+      <div id="aturan"></div>
+    </div>
+    <div class="card"><div style="font-size:13px;font-weight:700;margin-bottom:6px">Rincian per order <span id="jmlOrder" style="font-weight:400;color:rgba(3,69,67,.5)"></span></div><div id="daftar">Memuat…</div></div>
+  </main>
+</div>
+
+<script type="module">
+  import { db } from './js/config.js'
+  import { requireAuth, dataAuthReady, ordersQuery } from './js/auth.js'
+  import { getDocs, getDoc, setDoc, doc, where, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+
+  const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const angka = v => parseInt(String(v || '').replace(/\D/g, '')) || 0
+  const kunci = n => String(n || '').trim().toUpperCase().replace(/\s+/g, ' ')
+  // Aturan bawaan: baju dihitung, celana/tambahan/aksesoris tidak
+  const otomatis = n => { const k = kunci(n); if (/^(SATU SET|SET\b)|\bSATU SET\b/.test(k)) return true; if (/CELANA|TAMBAHAN|LOGO|LAMBANG|PAPAN NAMA|GUDEP|LOKASI|ONGKIR|DESAIN|SABLON NAMA/.test(k)) return false; return /^(JERSEY|ATASAN|SATU SET|SET |BAJU|KAOS|POLO)/.test(k) || /\bSET\b/.test(k) }
+  let orders = [], aturan = {}, profile
+  const tglSelesai = o => (o.selesaiAt || o.statusChangedAt || o.updatedAt)?.toDate?.() || null
+  const dihitung = n => (kunci(n) in aturan) ? aturan[kunci(n)] : otomatis(n)
+
+  requireAuth(async p => {
+    profile = p
+    if (!['owner', 'manager'].includes(p.role) && !(p.role === 'divisi')) { location.href = 'dashboard.html'; return }
+    await dataAuthReady
+    const now = new Date(); document.getElementById('bulan').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    try { const s = (await getDoc(doc(db, 'settings', 'bonus_jersey'))).data() || {}; aturan = s.aturan || {}; if (s.bonusPerBaju) document.getElementById('bonus').value = Number(s.bonusPerBaju).toLocaleString('id-ID') } catch {}
+    const snap = await getDocs(ordersQuery(p, where('division', '==', 'jersey')))
+    orders = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => ['done', 'delivered'].includes(o.status))
+    document.getElementById('bulan').onchange = gambar
+    document.getElementById('bonus').oninput = e => { const n = angka(e.target.value); e.target.value = n ? n.toLocaleString('id-ID') : ''; gambar(); simpan() }
+    gambar()
+  })
+  let tunda
+  function simpan() { if (profile?.role !== 'owner') return; clearTimeout(tunda); tunda = setTimeout(() => setDoc(doc(db, 'settings', 'bonus_jersey'), { aturan, bonusPerBaju: angka(document.getElementById('bonus').value), updatedAt: Timestamp.now() }, { merge: true }).catch(() => {}), 600) }
+  window.ubahAturan = n => { aturan[kunci(n)] = !dihitung(n); gambar(); simpan() }
+
+  function gambar() {
+    const [y, m] = document.getElementById('bulan').value.split('-').map(Number)
+    const bulanIni = orders.filter(o => { const d = tglSelesai(o); return d && d.getFullYear() === y && d.getMonth() + 1 === m })
+    const namaItem = new Map()
+    let total = 0
+    const baris = bulanIni.map(o => {
+      let baju = 0; const ket = []
+      ;(o.orderItems || []).forEach(it => { const q = Number(it.qty) || 0, n = it.name || ''; namaItem.set(kunci(n), n)
+        if (dihitung(n)) { baju += q; ket.push(`<b>${esc(n)}</b>${it.varian ? ' – ' + esc(it.varian) : ''} ×${q}`) } else ket.push(`<span style="color:rgba(3,69,67,.35);text-decoration:line-through">${esc(n)} ×${q}</span>`) })
+      total += baju
+      return { o, baju, ket, d: tglSelesai(o) }
+    }).sort((a, b) => a.d - b.d)
+    document.getElementById('total').textContent = total.toLocaleString('id-ID') + ' baju'
+    const bonus = angka(document.getElementById('bonus').value)
+    document.getElementById('totalBonus').textContent = bonus ? `Bonus: Rp${(total * bonus).toLocaleString('id-ID')}` : ''
+    document.getElementById('jmlOrder').textContent = `— ${baris.length} order selesai`
+    document.getElementById('daftar').innerHTML = baris.length ? baris.map(b => `<div class="bj-row"><div style="min-width:86px"><a href="order.html?id=${b.o.id}" style="font-weight:700;color:var(--green)">${esc(b.o.orderNumber || '')}</a><div style="font-size:11px;color:rgba(3,69,67,.5)">${b.d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</div></div>
+      <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(b.o.customerName || '')}</div><div style="font-size:12px;line-height:1.6">${b.ket.join(' · ') || '<span style="color:rgba(3,69,67,.4)">Tidak ada item</span>'}</div></div>
+      <div style="font-weight:800;font-size:15px;white-space:nowrap">${b.baju} baju</div></div>`).join('') : '<div style="color:rgba(3,69,67,.45);font-size:13px">Belum ada order Jersey yang selesai di bulan ini.</div>'
+    document.getElementById('aturan').innerHTML = [...namaItem.values()].sort().map(n => `<span class="bj-chip ${dihitung(n) ? 'ya' : 'tidak'}" onclick="ubahAturan(this.dataset.n)" data-n="${esc(n)}">${dihitung(n) ? '✓' : '✕'} ${esc(n)}</span>`).join('') || '<span style="font-size:12px;color:rgba(3,69,67,.4)">—</span>'
+  }
+</script>
+</body>
+</html>

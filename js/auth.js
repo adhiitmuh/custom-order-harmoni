@@ -397,6 +397,10 @@ export function renderSidebar(profile) {
       <a href="production-sheet.html" class="sidebar-link ${page==='production-sheet.html'?'active':''}">
         <span class="icon">🗂️</span>Papan Nama Sheet
       </a>` : ''}
+      ${['owner', 'manager'].includes(profile.role) || (isDivisi && divSaya.includes('jersey')) ? `
+      <a href="bonus-jersey.html" class="sidebar-link ${page==='bonus-jersey.html'?'active':''}">
+        <span class="icon">👕</span>Hitung Baju Jersey
+      </a>` : ''}
       ${['owner', 'cs', 'production'].includes(profile.role) ? `
       <a href="upah-penjahit.html" class="sidebar-link ${page==='upah-penjahit.html'?'active':''}">
         <span class="icon">🧵</span>Upah Penjahit

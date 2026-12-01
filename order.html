@@ -1772,6 +1772,7 @@
         progressPercentage: pct,
         status: statusBaru,
         ...(statusBaru !== order.status ? { statusChangedBy: profile.name, statusChangedAt: now } : {}),
+        ...(statusBaru === 'done' && !order.selesaiAt ? { selesaiAt: now } : {}),
         updatedAt: now,
       })
       // Kirim progress ke chat customer + update public info
@@ -3035,7 +3036,8 @@
     try {
       const now = Timestamp.now()
       const profile = getProfile()
-      await updateDoc(doc(db,'orders',orderId), { status, updatedAt: now, statusChangedBy: profile.name, statusChangedAt: now })
+      await updateDoc(doc(db,'orders',orderId), { status, updatedAt: now, statusChangedBy: profile.name, statusChangedAt: now,
+        ...(['done', 'delivered'].includes(status) && !order.selesaiAt ? { selesaiAt: now } : {}) })
       if (order.chatToken) {
         updateDoc(doc(db,'public_order_info',order.chatToken), { status }).catch(() => {})
       }
