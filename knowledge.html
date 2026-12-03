@@ -1219,5 +1219,36 @@
     }
   }
 </script>
+<script>
+// Judul kolom daftar harga ikut melayang di atas layar saat halaman digulir (bukan hanya saat tabel digulir dari dalam)
+(function () {
+  const fl = document.createElement('div')
+  fl.style.cssText = 'position:fixed;z-index:60;overflow:hidden;display:none;pointer-events:none;background:#fbfdfc;box-shadow:0 2px 6px rgba(3,69,67,.12)'
+  document.body.appendChild(fl)
+  let sumber = null, kunci = '', jalan = false
+  const atas = () => { const t = document.querySelector('.mobile-topbar'); return t && getComputedStyle(t).display !== 'none' ? t.getBoundingClientRect().bottom : 0 }
+  function perbarui() {
+    jalan = false
+    const top = atas()
+    const sc = [...document.querySelectorAll('.price-scroll')].find(x => { const th = x.querySelector('thead'); if (!th || getComputedStyle(th).display === 'none') return false
+      const r = x.getBoundingClientRect(), h = th.getBoundingClientRect(); return h.top < top - 1 && r.bottom > top + h.height + 20 })
+    if (!sc) { fl.style.display = 'none'; sumber = null; return }
+    const tabel = sc.querySelector('table'), th = sc.querySelector('thead'), k = th.innerHTML.length + '|' + tabel.offsetWidth
+    if (sumber !== sc || kunci !== k) {
+      sumber = sc; kunci = k
+      const t = document.createElement('table'); t.className = tabel.className; t.style.width = tabel.offsetWidth + 'px'; t.style.margin = '0'
+      t.appendChild(th.cloneNode(true)); fl.innerHTML = ''; fl.appendChild(t)
+      const asli = th.querySelectorAll('th'), salin = t.querySelectorAll('th')
+      asli.forEach((x, i) => { if (salin[i]) { salin[i].style.width = x.getBoundingClientRect().width + 'px'; salin[i].style.position = 'static' } })
+    }
+    const r = sc.getBoundingClientRect()
+    fl.style.display = ''; fl.style.top = top + 'px'; fl.style.left = r.left + 'px'; fl.style.width = sc.clientWidth + 'px'
+    fl.firstChild.style.transform = 'translateX(' + (-sc.scrollLeft) + 'px)'
+  }
+  const jadwal = () => { if (!jalan) { jalan = true; requestAnimationFrame(perbarui) } }
+  window.addEventListener('scroll', jadwal, { passive: true, capture: true })
+  window.addEventListener('resize', () => { kunci = ''; jadwal() })
+})()
+</script>
 </body>
 </html>
