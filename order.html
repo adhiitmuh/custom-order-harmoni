@@ -1025,7 +1025,8 @@
         + (sudah ? ` <span style="color:#047857">· ✓ ${sudah} pcs sudah diambil</span>` : '')
         + (diretur ? ` <span style="color:#7c3aed">· ↩️ ${diretur} pcs diretur</span>` : '')
         + (boleh && sudah - diretur > 0 ? ` <button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;border:1px solid rgba(124,58,237,.4);color:#7c3aed;white-space:nowrap" onclick="returDariStokYH(${i})">↩️ Retur / tukar</button>` : '')
-        + (boleh && perlu > 0 && s.n > 0 ? ` <button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;border:1px solid rgba(4,120,87,.4);white-space:nowrap" onclick="ambilDariStokYH(${i})">Ambil dari stok</button>` : '')
+        + ((order.stokYHOtomatis?.kurang || []).some(k => k.idx === i) && perlu > 0 ? ` <span style="color:#b45309;font-weight:700">· ⚠️ kurang ${perlu} pcs — perlu dijahit</span>` : '')
+        + (boleh && perlu > 0 && s.n > 0 && !['pending', 'rejected'].includes(order.priceApprovalStatus) ? ` <button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;border:1px solid rgba(4,120,87,.4);white-space:nowrap" onclick="ambilDariStokYH(${i})">Ambil dari stok</button>` : '')
     })
   }
   // Retur barang yang diambil dari stok YH: tukar ukuran / ganti (cacat) / uang kembali. Barang masuk antrean QC retur di YH.
@@ -1094,6 +1095,35 @@
         await loadOrder(p)
       } catch (e) { b.disabled = false; alert('Gagal menyimpan retur: ' + e.message) }
     }
+  }
+  // Otomatis ambil dari stok jadi YH saat harga disetujui / order mulai dikerjakan (sekali per order).
+  // Item yang terhubung ke YH dipotong sebanyak stok yang ada; kekurangannya ditandai "perlu dijahit".
+  async function autoAmbilStokYH(alasan) {
+    try {
+      if (order.stokYHOtomatis || ['pending', 'rejected'].includes(order.priceApprovalStatus)) return
+      const items = order.orderItems || []; if (!items.length) return
+      const mod = await import('./js/stokYH.js?v=20261127b'); const d = await mod.dataYH(true)
+      const p = getProfile(), baru = [], kurang = [], sisa = {}; let terhubung = 0
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i], s = mod.cariStokYH(d, it.name, it.varian); if (!s) continue
+        terhubung++
+        const sudah = (order.ambilStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
+        const diretur = (order.returStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
+        const perlu = Math.max(0, (+it.qty || 0) - sudah + diretur); if (!perlu) continue
+        const ada = sisa[s.kunciAsli] ?? s.n, ambil = Math.min(perlu, Math.max(0, ada))
+        if (ambil > 0) {
+          const r = await mod.ambilStokYH({ kunciAsli: s.kunciAsli, namaYH: s.namaYH, ukuran: s.ukuran, pcs: ambil, orderNumber: order.orderNumber, customer: order.customerName, oleh: p.name + ' (otomatis)' })
+          sisa[s.kunciAsli] = ada - ambil
+          baru.push({ idx: i, nama: it.name, varian: it.varian || '', namaYH: s.namaYH, ukuran: s.ukuran, pcs: ambil, idKeluarYH: r.idKeluar, tgl: r.tgl, oleh: p.name, olehUid: p.id, at: new Date().toISOString(), otomatis: true })
+        }
+        if (perlu > ambil) kurang.push({ idx: i, nama: it.name, varian: it.varian || '', kurang: perlu - ambil })
+      }
+      if (!terhubung) return
+      const ringkas = { at: new Date().toISOString(), oleh: p.name, alasan, diambil: baru.reduce((t, a) => t + a.pcs, 0), kurang }
+      await updateDoc(doc(db, 'orders', orderId), { ...(baru.length ? { ambilStokYH: arrayUnion(...baru) } : {}), stokYHOtomatis: ringkas, updatedAt: Timestamp.now() })
+      order.stokYHOtomatis = ringkas; order.ambilStokYH = [...(order.ambilStokYH || []), ...baru]
+      alert(`📦 Stok jadi YH otomatis diambil: ${ringkas.diambil} pcs.` + (kurang.length ? `\n\nPerlu dijahit (stok kurang):\n• ${kurang.map(k => `${k.nama}${k.varian ? ' – ' + k.varian : ''}: ${k.kurang} pcs`).join('\n• ')}` : '\nSemua item yang terhubung ke YH tercukupi dari stok.'))
+    } catch (e) { console.warn('Ambil stok YH otomatis:', e); alert('Stok YH belum bisa diambil otomatis: ' + e.message + '\nGunakan tombol "Ambil dari stok" per item.') }
   }
   window.ambilDariStokYH = async function(i) {
     const it = (order.orderItems || [])[i]; if (!it) return
@@ -1775,6 +1805,7 @@
         ...(statusBaru === 'done' && !order.selesaiAt ? { selesaiAt: now } : {}),
         updatedAt: now,
       })
+      if (statusBaru !== order.status && ['in-progress', 'quality-check', 'done', 'delivered'].includes(statusBaru)) await autoAmbilStokYH('mulai dikerjakan')
       // Kirim progress ke chat customer + update public info
       if (order.chatToken) {
         addDoc(collection(db,'chat_messages',order.chatToken,'messages'), {
@@ -3010,6 +3041,8 @@
         updatedAt: Timestamp.now(),
       })
       if (order.chatToken && order.status === 'pending-approval') updateDoc(doc(db, 'public_order_info', order.chatToken), { status: 'pending' }).catch(() => {})
+      order.priceApprovalStatus = 'approved'
+      await autoAmbilStokYH('harga disetujui')
       await loadOrder(profile)
     } catch { if (btn) { btn.disabled=false; btn.textContent='✓ Setujui Harga' } }
   }
@@ -3041,6 +3074,7 @@
       if (order.chatToken) {
         updateDoc(doc(db,'public_order_info',order.chatToken), { status }).catch(() => {})
       }
+      if (['in-progress', 'quality-check', 'done', 'delivered'].includes(status)) await autoAmbilStokYH('mulai dikerjakan')
       await loadOrder(getProfile())
       // Tidak ada WA otomatis: tawarkan tombol kabari customer lewat WA (dikirim manual oleh CS)
       if (['in-progress','quality-check','done','delivered'].includes(status) && order.customerContact && !order.marketplace) tawarkanKabariWa(status)
