@@ -1229,9 +1229,9 @@ async function handleYhStokBaca(request, env) {
   if (!await getPortalStaff(idToken, fu)) return json({ error: 'Tidak punya akses' }, 403)
   if (!env.YH_SERVICE_ACCOUNT_KEY) return json({ error: 'YH_SERVICE_ACCOUNT_KEY belum diatur', belumDiatur: true }, 503)
   const token = await getFirebaseToken(env, env.YH_SERVICE_ACCOUNT_KEY)
-  const [st, se] = await Promise.all([firestoreGet(YH_PROJECT_ID, token, 'config/stok'), firestoreGet(YH_PROJECT_ID, token, 'config/settings')])
+  const [st, se, sk] = await Promise.all([firestoreGet(YH_PROJECT_ID, token, 'config/stok'), firestoreGet(YH_PROJECT_ID, token, 'config/settings'), firestoreGet(YH_PROJECT_ID, token, 'config/stok_kain')])
   const items = (parseFields(se?.fields || {}).items || []).map(i => i?.nama).filter(Boolean)
-  return json({ stok: parseFields(st?.fields || {}), items })
+  return json({ stok: parseFields(st?.fields || {}), items, kain: parseFields(sk?.fields || {}) })
 }
 // Retur barang dari Custom Order → antrean "Retur, belum QC" di YH (config/stok_retur) + dokumen retur untuk QC Admin YH
 async function handleYhRetur(request, env) {

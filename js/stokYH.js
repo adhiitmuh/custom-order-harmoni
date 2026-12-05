@@ -130,3 +130,10 @@ export async function returStokYH({ order, customer, jenis, penyebab, penyebabLa
   _cache = null
   return { ok: true, id }
 }
+
+// Katalog kain YH (jenis → varian {kode, ket, hex}) + stok kain gudang (meter) per "JENIS KODE"
+export async function kainYH() {
+  const [kat, w] = await Promise.all([bacaDocYH('config/katalog_kain').catch(() => ({})), bacaWorker()])
+  const stok = w && w.kain ? w.kain : await bacaDocYH('config/stok_kain').catch(() => ({}))
+  return { jenis: Array.isArray(kat.jenis) ? kat.jenis : [], stok: stok || {} }
+}
