@@ -55,7 +55,8 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
       <button class="btn btn-ghost btn-sm" data-x style="border:1.5px solid rgba(3,69,67,.3)">✕ Tutup</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0" data-pilihfoto>
       ${foto.map((f, i) => `<img src="${esc(f)}" data-f="${i}" style="width:54px;height:54px;object-fit:cover;border-radius:8px;border:2px solid transparent;cursor:pointer">`).join('')}
-      <label class="btn btn-ghost btn-sm" style="cursor:pointer">📁 Foto lain<input type="file" accept="image/*" data-file style="display:none"></label></div>
+      <label class="btn btn-ghost btn-sm" style="cursor:pointer">📁 Foto lain<input type="file" accept="image/*" data-file style="display:none"></label>
+      <button type="button" class="btn btn-ghost btn-sm" data-tempel>📋 Tempel foto</button></div>
     <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px" data-grid>
       <div><canvas data-cv style="width:100%;border-radius:10px;cursor:crosshair;background:#f1f5f9;touch-action:manipulation"></canvas>
         <div style="font-size:11px;color:rgba(3,69,67,.55);margin:6px 0 2px">Saran warna dari foto (ketuk untuk menambah):</div><div data-saran style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
@@ -89,6 +90,10 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
   }
   wrap.querySelectorAll('[data-f]').forEach(im => im.onclick = () => { wrap.querySelectorAll('[data-f]').forEach(x => x.style.borderColor = 'transparent'); im.style.borderColor = '#034543'; muatGambar(foto[+im.dataset.f]) })
   wrap.querySelector('[data-file]').onchange = e => { const f = e.target.files[0]; if (f) muatGambar(f) }
+  wrap.querySelector('[data-tempel]').onclick = async () => {
+    try { for (const it of await navigator.clipboard.read()) { const t = it.types.find(x => x.startsWith('image/')); if (t) return muatGambar(await it.getType(t)) } alert('Tidak ada gambar yang disalin') }
+    catch { alert('Tidak bisa menempel — pakai "📁 Foto lain"') }
+  }
   cv.onclick = e => {
     if (!cv.width) return
     const r = cv.getBoundingClientRect(), x = Math.round((e.clientX - r.left) * cv.width / r.width), y = Math.round((e.clientY - r.top) * cv.height / r.height)
