@@ -423,8 +423,24 @@
             </div>` : `<p style="font-size:13px;color:rgba(3,69,67,.35)">Belum ada file desain</p>`}
           </div>
 
-          <!-- Kain dari foto desain (stok gudang kain YH) -->
-          ${canEdit || canUpdateProgress ? `
+          <!-- Kode warna dari desain (jersey / sablon: warna cetak) -->
+          ${(canEdit || canUpdateProgress) && ['jersey','sablon'].includes(order.division) ? `
+          <div class="card no-print" style="margin-bottom:16px" id="kodeWarnaCard">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <h2 style="font-size:14px;font-weight:700;margin:0">🎨 Kode Warna Desain <span style="font-size:11px;font-weight:400;color:rgba(3,69,67,.5)">HEX · RGB · CMYK</span></h2>
+              <div style="display:flex;gap:6px">${order.kodeWarna?.warna?.length ? `<button class="btn btn-ghost btn-sm" style="border:1.5px solid rgba(3,69,67,.25)" onclick="salinKodeWarna(this)">📋 Salin</button>` : ''}
+              <button class="btn btn-ghost btn-sm" style="border:1.5px solid rgba(3,69,67,.25)" onclick="cekKodeWarna()">${order.kodeWarna ? '✏️ Ubah' : '🎨 Ambil kode warna dari foto'}</button></div>
+            </div>
+            ${order.kodeWarna?.warna?.length ? `<div style="font-size:12px;color:rgba(3,69,67,.6);margin-bottom:6px">dicek ${esc(order.kodeWarna.oleh || '')} ${order.kodeWarna.at ? new Date(order.kodeWarna.at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''}</div>`
+              + order.kodeWarna.warna.map(w => { const h = String(w.hex || '').replace('#',''), rgb = [0,2,4].map(i => parseInt(h.slice(i, i + 2), 16) || 0), R = rgb.map(v => v / 255), k = 1 - Math.max(...R), cmyk = k >= 1 ? [0,0,0,100] : [...R.map(v => Math.round((1 - v - k) / (1 - k) * 100)), Math.round(k * 100)]
+                return `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid rgba(3,69,67,.06);font-size:13px;flex-wrap:wrap">
+                  <span style="width:24px;height:24px;border-radius:5px;background:${esc(w.hex)};box-shadow:0 0 0 1px rgba(0,0,0,.15)"></span>
+                  <b style="min-width:80px">${esc(w.nama || '—')}</b><span style="font-family:ui-monospace,monospace;font-size:12px">${esc(w.hex)} · RGB ${rgb.join(', ')} · CMYK ${cmyk.join(', ')}</span></div>` }).join('')
+              : `<p style="font-size:12px;color:rgba(3,69,67,.5)">Belum dicek. Tekan <b>Ambil kode warna dari foto</b>: ketuk bagian desain (badan, nomor, lengan…) → dapat kode HEX / RGB / CMYK untuk bagian desain & print.</p>`}
+          </div>` : ''}
+
+          <!-- Kain dari foto desain (stok gudang kain YH) — khusus konveksi -->
+          ${(canEdit || canUpdateProgress) && order.division === 'konveksi' ? `
           <div class="card no-print" style="margin-bottom:16px" id="kainDesainCard">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
               <h2 style="font-size:14px;font-weight:700;margin:0">🎨 Kain dari Desain <span style="font-size:11px;font-weight:400;color:rgba(3,69,67,.5)">stok gudang kain YH</span></h2>
@@ -1150,6 +1166,20 @@
       await updateDoc(doc(db, 'orders', orderId), { kainDesain: kd, updatedAt: Timestamp.now() })
       order.kainDesain = kd; await loadOrder(p)
     } })
+  }
+  window.cekKodeWarna = async function() {
+    const { bukaKodeWarna } = await import('./js/kodeWarna.js?v=20261205a')
+    const foto = (order.designFiles || []).filter(f => /\.(jpg|jpeg|png|gif|webp)/i.test(f))
+    await bukaKodeWarna({ foto, awal: order.kodeWarna || null, simpan: async hasil => {
+      const p = getProfile(), kw = { ...hasil, oleh: p.name, at: new Date().toISOString() }
+      await updateDoc(doc(db, 'orders', orderId), { kodeWarna: kw, updatedAt: Timestamp.now() })
+      order.kodeWarna = kw; await loadOrder(p)
+    } })
+  }
+  window.salinKodeWarna = async function(btn) {
+    const { teksWarna } = await import('./js/kodeWarna.js?v=20261205a')
+    const t = `Kode warna ${order.orderNumber || ''}\n` + (order.kodeWarna?.warna || []).map(teksWarna).join('\n')
+    try { await navigator.clipboard.writeText(t); btn.textContent = '✅ Tersalin'; setTimeout(() => btn.textContent = '📋 Salin', 1500) } catch { prompt('Salin teks ini:', t) }
   }
   window.ambilDariStokYH = async function(i) {
     const it = (order.orderItems || [])[i]; if (!it) return

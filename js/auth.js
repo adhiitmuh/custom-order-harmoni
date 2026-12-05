@@ -466,7 +466,7 @@ export function renderSidebar(profile) {
     <div class="sidebar-section">
       <div class="sidebar-label">REFERENSI</div>
       <a href="cek-kain.html" class="sidebar-link ${page==='cek-kain.html'?'active':''}">
-        <span class="icon">🎨</span>Cek Kain dari Foto
+        <span class="icon">🎨</span>Cek Kain &amp; Kode Warna
       </a>
       <a href="knowledge.html" class="sidebar-link ${page==='knowledge.html'&&!activeDiv?'active':''}">
         <span class="icon">📖</span>Product Knowledge

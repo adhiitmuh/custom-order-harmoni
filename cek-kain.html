@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <meta name="theme-color" content="#034543">
-  <title>Cek Kain dari Foto — Harmoni</title>
+  <title>Cek Kain &amp; Kode Warna — Harmoni</title>
   <link rel="stylesheet" href="css/style.css?v=20261108a">
   </head>
 <body>
@@ -20,13 +20,22 @@
   <main class="main">
     <div style="margin-bottom:16px">
       <p style="font-size:11px;color:var(--green);opacity:.4;letter-spacing:.06em;margin-bottom:4px">REFERENSI</p>
-      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">🎨 Cek Kain dari Foto</h1>
-      <p style="font-size:12px;color:rgba(3,69,67,.45);margin-top:3px">Untuk pelanggan yang baru bertanya (belum ada order): pilih / tempel foto desain → ketuk warna baju → lihat kode kain di Katalog Kain YH, stok gudang, dan cukup/kurang untuk jumlah baju yang ditanyakan. Hasil tidak disimpan — kalau jadi order, cek lagi dari halaman order supaya tersimpan.</p>
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">🎨 Cek Kain &amp; Kode Warna</h1>
+      <p style="font-size:12px;color:rgba(3,69,67,.45);margin-top:3px">Untuk pelanggan yang baru bertanya (belum ada order). Hasil di sini tidak disimpan — kalau jadi order, cek lagi dari halaman order supaya tersimpan.</p>
     </div>
-    <div class="card" style="text-align:center;padding:28px">
-      <button class="btn btn-primary" id="btnMulai" style="font-size:15px;padding:12px 22px">🎨 Pilih foto desain &amp; cek kain</button>
-      <p style="font-size:12px;color:rgba(3,69,67,.5);margin-top:8px">Di jendela berikutnya tekan <b>📁 Foto lain</b> untuk memilih foto dari galeri / file.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
+      <div class="card" style="padding:22px">
+        <h2 style="font-size:15px;font-weight:800;margin-bottom:4px">👕 Konveksi — cek kain</h2>
+        <p style="font-size:12px;color:rgba(3,69,67,.55);margin-bottom:12px">Ketuk warna baju di foto → kode kain terdekat di Katalog Kain YH, stok gudang (meter), dan cukup/kurang untuk jumlah baju.</p>
+        <button class="btn btn-primary" id="btnMulai" style="width:100%">🎨 Pilih foto &amp; cek kain</button>
+      </div>
+      <div class="card" style="padding:22px">
+        <h2 style="font-size:15px;font-weight:800;margin-bottom:4px">⚽ Jersey / Sablon — kode warna</h2>
+        <p style="font-size:12px;color:rgba(3,69,67,.55);margin-bottom:12px">Ketuk bagian desain → kode <b>HEX, RGB, CMYK</b> untuk desain & print. Bisa disalin untuk dikirim ke bagian desain.</p>
+        <button class="btn btn-primary" id="btnWarna" style="width:100%">🎨 Pilih foto &amp; ambil kode warna</button>
+      </div>
     </div>
+    <p style="font-size:12px;color:rgba(3,69,67,.5);margin-top:10px">Di jendela berikutnya tekan <b>📁 Foto lain</b> (galeri / file) atau <b>📋 Tempel foto</b>.</p>
   </main>
 </div>
 <script type="module">
@@ -36,7 +45,7 @@
     await dataAuthReady
     const buka = async () => { const { bukaCekKain } = await import('./js/kainDesain.js?v=20261205a'); await bukaCekKain({ foto: [], jumlahBaju: 12, bolehSimpan: false }) }
     document.getElementById('btnMulai').onclick = buka
-    buka()
+    document.getElementById('btnWarna').onclick = async () => { const { bukaKodeWarna } = await import('./js/kodeWarna.js?v=20261205a'); await bukaKodeWarna({ bolehSimpan: false }) }
   })
 </script>
 </body>
