@@ -19,9 +19,9 @@ const jarak = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 export const namaKain = (j, v) => `${j.nama} ${v.kode}`
 
 // Kain katalog terdekat untuk satu warna (urut jarak), dengan stok meter
-export function kainTerdekat(data, rgb, n = 6) {
+export function kainTerdekat(data, rgb, n = 6, jenis = '') {
   const lab = keLab(rgb), out = []
-  for (const j of data.jenis) for (const v of (j.varian || [])) {
+  for (const j of data.jenis) if (!jenis || j.nama === jenis) for (const v of (j.varian || [])) {
     const c = dariHex(v.hex); if (!c) continue
     const nama = namaKain(j, v)
     out.push({ nama, jenis: j.nama, kode: v.kode, ket: v.ket || '', hex: v.hex, d: jarak(lab, keLab(c)), stok: +(data.stok[nama] || 0) })
@@ -61,6 +61,9 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
       <div><canvas data-cv style="width:100%;border-radius:10px;cursor:crosshair;background:#f1f5f9;touch-action:manipulation"></canvas>
         <div style="font-size:11px;color:rgba(3,69,67,.55);margin:6px 0 2px">Saran warna dari foto (ketuk untuk menambah):</div><div data-saran style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
       <div>
+        <label style="display:block;font-size:11px;color:rgba(3,69,67,.6);margin-bottom:6px">Bahan kain yang dipakai
+          <select data-jenis style="font-size:13px"><option value="">Semua bahan</option>${data.jenis.map(j => { const st = (j.varian || []).reduce((t, v) => t + (+data.stok[namaKain(j, v)] || 0), 0)
+            return `<option value="${esc(j.nama)}" ${awal?.jenis === j.nama ? 'selected' : ''}>${esc(j.nama)} — ${(j.varian || []).length} warna · stok ${+st.toFixed(1)} m</option>` }).join('')}</select></label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px">
           <label style="font-size:11px;color:rgba(3,69,67,.6)">Jumlah baju<input type="number" min="0" data-jml value="${awal?.jumlahBaju ?? jumlahBaju}"></label>
           <label style="font-size:11px;color:rgba(3,69,67,.6)">Kain per baju (meter)<input type="number" min="0" step="0.05" data-mpb value="${awal?.meterPerBaju ?? 1.5}"></label></div>
@@ -72,6 +75,9 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
   if (innerWidth < 700) wrap.querySelector('[data-grid]').style.gridTemplateColumns = '1fr'
   const cv = wrap.querySelector('[data-cv]'), ctx = cv.getContext('2d', { willReadFrequently: true })
   let warna = (awal?.warna || []).map(w => ({ ...w, rgb: dariHex(w.hex) || [128, 128, 128] }))
+  const selJenis = wrap.querySelector('[data-jenis]'), jenis = () => selJenis.value
+  // Ganti bahan → kain tiap warna dipilihkan ulang dari bahan itu
+  selJenis.onchange = () => { warna.forEach(w => { w.kain = kainTerdekat(data, w.rgb, 1, jenis())[0]?.nama || '' }); gambar() }
   const tutup = () => wrap.remove()
   wrap.querySelector('[data-x]').onclick = tutup
 
@@ -104,7 +110,7 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
   }
   function tambah(rgb) {
     if (warna.length >= 6) return alert('Maksimal 6 warna')
-    const pilihan = kainTerdekat(data, rgb)
+    const pilihan = kainTerdekat(data, rgb, 1, jenis())
     warna.push({ rgb, hex: keHex(rgb), porsi: warna.length ? 20 : 60, kain: pilihan[0]?.nama || '' })
     gambar()
   }
@@ -112,7 +118,7 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
     const jml = +wrap.querySelector('[data-jml]').value || 0, mpb = +wrap.querySelector('[data-mpb]').value || 0
     const totalPorsi = warna.reduce((t, w) => t + (+w.porsi || 0), 0) || 1
     wrap.querySelector('[data-warna]').innerHTML = !warna.length ? '<div style="font-size:12px;color:rgba(3,69,67,.5);padding:10px;border:1px dashed rgba(3,69,67,.2);border-radius:8px">Belum ada warna — pilih foto lalu ketuk bagian baju</div>'
-      : warna.map((w, i) => { const pil = kainTerdekat(data, w.rgb), k = pil.find(x => x.nama === w.kain) || pil[0], butuh = jml * mpb * (+w.porsi || 0) / totalPorsi
+      : warna.map((w, i) => { const pil = kainTerdekat(data, w.rgb, 6, jenis()), k = pil.find(x => x.nama === w.kain) || pil[0], butuh = jml * mpb * (+w.porsi || 0) / totalPorsi
           const cukup = k && k.stok >= butuh
           return `<div style="border:1px solid rgba(3,69,67,.12);border-radius:10px;padding:8px;margin-bottom:6px">
             <div style="display:flex;gap:8px;align-items:center"><span style="width:28px;height:28px;border-radius:6px;background:${w.hex};box-shadow:0 0 0 1px rgba(0,0,0,.2);flex:0 0 28px"></span>
@@ -134,7 +140,7 @@ export async function bukaCekKain({ foto = [], jumlahBaju = 0, awal = null, simp
   if (sb) sb.onclick = async () => {
     if (!warna.length) return alert('Tambahkan minimal satu warna')
     const jml = +wrap.querySelector('[data-jml]').value || 0, mpb = +wrap.querySelector('[data-mpb]').value || 0, totalPorsi = warna.reduce((t, w) => t + (+w.porsi || 0), 0) || 1
-    const hasil = { jumlahBaju: jml, meterPerBaju: mpb, warna: warna.map(w => { const k = kainTerdekat(data, w.rgb, 50).find(x => x.nama === w.kain); const butuh = jml * mpb * (+w.porsi || 0) / totalPorsi
+    const hasil = { jumlahBaju: jml, meterPerBaju: mpb, jenis: jenis(), warna: warna.map(w => { const k = kainTerdekat(data, w.rgb, 500).find(x => x.nama === w.kain); const butuh = jml * mpb * (+w.porsi || 0) / totalPorsi
       return { hex: w.hex, porsi: +w.porsi || 0, kain: w.kain, kainHex: k?.hex || '', butuh: +butuh.toFixed(2), stok: k ? +k.stok.toFixed(2) : 0 } }) }
     sb.disabled = true
     try { await simpan(hasil); tutup() } catch (e) { sb.disabled = false; alert('Gagal menyimpan: ' + e.message) }

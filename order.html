@@ -447,7 +447,7 @@
               <button class="btn btn-ghost btn-sm" style="border:1.5px solid rgba(3,69,67,.25)" onclick="cekKainDesain()">${order.kainDesain ? '✏️ Ubah' : '🎨 Cek kain dari foto'}</button>
             </div>
             ${order.kainDesain ? (() => { const kd = order.kainDesain, kurang = (kd.warna || []).filter(w => w.stok < w.butuh)
-              return `<div style="font-size:12px;color:rgba(3,69,67,.6);margin-bottom:6px">${kd.jumlahBaju} baju × ${kd.meterPerBaju} m · dicek ${esc(kd.oleh || '')} ${kd.at ? new Date(kd.at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''}${kurang.length ? ' · <b style="color:#b91c1c">' + kurang.length + ' kain kurang</b>' : ' · <b style="color:#047857">semua kain cukup</b>'}</div>`
+              return `<div style="font-size:12px;color:rgba(3,69,67,.6);margin-bottom:6px">${kd.jumlahBaju} baju × ${kd.meterPerBaju} m${kd.jenis ? ' · bahan <b>' + esc(kd.jenis) + '</b>' : ''} · dicek ${esc(kd.oleh || '')} ${kd.at ? new Date(kd.at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''}${kurang.length ? ' · <b style="color:#b91c1c">' + kurang.length + ' kain kurang</b>' : ' · <b style="color:#047857">semua kain cukup</b>'}</div>`
                 + (kd.warna || []).map(w => `<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid rgba(3,69,67,.06);font-size:13px">
                   <span style="width:20px;height:20px;border-radius:5px;background:${esc(w.hex)};box-shadow:0 0 0 1px rgba(0,0,0,.15)"></span><span style="width:20px;height:20px;border-radius:5px;background:${esc(w.kainHex || '#ccc')};box-shadow:0 0 0 1px rgba(0,0,0,.15)" title="contoh warna kain"></span>
                   <b style="flex:1">${esc(w.kain || '—')}</b><span style="color:rgba(3,69,67,.6)">butuh ${w.butuh} m · stok ${w.stok} m</span>
@@ -1158,7 +1158,7 @@
     } catch (e) { console.warn('Ambil stok YH otomatis:', e); alert('Stok YH belum bisa diambil otomatis: ' + e.message + '\nGunakan tombol "Ambil dari stok" per item.') }
   }
   window.cekKainDesain = async function() {
-    const { bukaCekKain } = await import('./js/kainDesain.js?v=20261205a')
+    const { bukaCekKain } = await import('./js/kainDesain.js?v=20261207a')
     const foto = (order.designFiles || []).filter(f => /\.(jpg|jpeg|png|gif|webp)/i.test(f))
     const jumlahBaju = (order.orderItems || []).reduce((t, it) => t + (Number(it.qty) || 0), 0)
     await bukaCekKain({ foto, jumlahBaju, awal: order.kainDesain || null, simpan: async hasil => {

@@ -43,7 +43,7 @@
   requireAuth(async p => {
     if (!['owner', 'cs', 'manager', 'production', 'divisi'].includes(p.role)) { location.href = 'dashboard.html'; return }
     await dataAuthReady
-    const buka = async () => { const { bukaCekKain } = await import('./js/kainDesain.js?v=20261205a'); await bukaCekKain({ foto: [], jumlahBaju: 12, bolehSimpan: false }) }
+    const buka = async () => { const { bukaCekKain } = await import('./js/kainDesain.js?v=20261207a'); await bukaCekKain({ foto: [], jumlahBaju: 12, bolehSimpan: false }) }
     document.getElementById('btnMulai').onclick = buka
     document.getElementById('btnWarna').onclick = async () => { const { bukaKodeWarna } = await import('./js/kodeWarna.js?v=20261205a'); await bukaKodeWarna({ bolehSimpan: false }) }
   })
