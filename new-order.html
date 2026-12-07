@@ -809,13 +809,26 @@
       el.onclick = () => { tutupSaran(); pilih(daftar[+el.dataset.n]) }
     })
   }
+  // Keterangan di bawah kolom (tanpa pilihan) — supaya jelas kenapa saran tidak muncul
+  function infoSaran(inp, html) {
+    tampilkanSaran(inp, [{}], () => {})
+    const box = document.getElementById('saranItemBox'); if (!box) return
+    box.innerHTML = `<div style="padding:9px 11px;font-size:12px;color:#92400e;background:#fffbeb;line-height:1.45">${html}</div>`
+  }
   window.saranItem = function(id) {
     const inp = document.querySelector(`[data-field="name"][data-row="${id}"]`)
     const q = (inp?.value || '').trim().toUpperCase()
-    if (q.length < 2 || !currentPriceList?.items?.length) return tutupSaran()
+    if (q.length < 2) return tutupSaran()
+    const labelDiv = DIVISION_META[selectedDiv]?.label || selectedDiv || ''
+    if (!selectedDiv) return infoSaran(inp, '⚠️ Pilih <b>divisi</b> dulu (di atas) — saran item diambil dari daftar harga divisi.')
+    if (!currentPriceList?.items?.length) return infoSaran(inp, `Daftar harga <b>${escHtml(labelDiv)}</b> masih kosong / belum termuat.`)
     const hasil = kandidatKatalog().map(k => ({ ...k, skor: skorSaran(q, k.teks) }))
       .filter(x => x.skor >= 0.6 && x.label.toUpperCase() !== q)
       .sort((a, b) => b.skor - a.skor || (a.v - b.v)).slice(0, 12)
+    if (!hasil.length) {
+      if (currentPriceList.items.some(x => kunciNama(x.name) === kunciNama(q))) return tutupSaran()
+      return infoSaran(inp, `Tidak ada "<b>${escHtml(q)}</b>" di daftar harga <b>${escHtml(labelDiv)}</b> — isi harga manual, atau cek divisi yang dipilih sudah benar.`)
+    }
     tampilkanSaran(inp, hasil, h => pilihKatalog(id, h.i, h.v))
   }
   // Ketik di kolom varian → saran varian dari item yang dipilih
