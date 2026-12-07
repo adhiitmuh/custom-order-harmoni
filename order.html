@@ -626,10 +626,10 @@
                     : `<span style="font-size:11px;font-weight:700;color:#b91c1c">⏳ Belum ditransfer</span>` })()}
                   <div style="display:flex;gap:6px">
                     ${_pengajuanAktif[t.id] && !bayar ? '' : isOwnerP ? (bayar
-                      ? `<button onclick="batalTransferPenjahit('${t.id}')" class="btn btn-ghost btn-sm" style="font-size:11px">Batalkan</button>`
+                      ? (bayar.pengajuanId ? `<a href="upah-penjahit.html?id=${bayar.pengajuanId}" title="Dibayar lewat pengajuan upah — terkunci" style="font-size:11px;color:rgba(3,69,67,.5);text-decoration:none">🔒 lewat pengajuan</a>` : `<button onclick="batalTransferPenjahit('${t.id}')" class="btn btn-ghost btn-sm" style="font-size:11px">Batalkan</button>`)
                       : `<button onclick="tandaiTransferPenjahit('${t.id}')" class="btn btn-green btn-sm" style="font-size:11px">✓ Tandai sudah transfer</button>`) : ''}
                     ${bolehUbah && (!bayar || isOwnerP) && !_pengajuanAktif[t.id] ? `<button onclick="editPenjahit('${t.id}')" class="btn btn-ghost btn-sm" style="font-size:11px">Edit</button>
-                      <button onclick="hapusPenjahit('${t.id}')" class="btn btn-ghost btn-sm" style="font-size:11px;color:#b91c1c">Hapus</button>` : ''}
+                      ${bayar?.pengajuanId ? '' : `<button onclick="hapusPenjahit('${t.id}')" class="btn btn-ghost btn-sm" style="font-size:11px;color:#b91c1c">Hapus</button>`}` : ''}
                   </div>
                 </div>
               </div>`
@@ -2143,6 +2143,7 @@
     } catch (err) { alert('Gagal simpan: ' + err.message); btn.disabled = false; btn.textContent = 'Simpan' }
   }
   window.hapusPenjahit = async function(id) {
+    { const t0 = daftarPenjahit(order).find(x => x.id === id); if (t0 && pembayaranPenjahit(order, t0)?.pengajuanId) { alert('Kerjaan ini sudah dibayar lewat Pengajuan Upah Penjahit — tidak bisa dihapus.'); return } }
     if (terkunci(id)) return
     const t = daftarPenjahit(order).find(x => x.id === id)
     if (!t || !confirm(`Hapus penjahit ${t.nama} dari order ini?`)) return
@@ -2173,6 +2174,7 @@
   }
   window.batalTransferPenjahit = async function(id) {
     const t = daftarPenjahit(order).find(x => x.id === id); if (!t) return
+    if (pembayaranPenjahit(order, t)?.pengajuanId) { alert('Upah ini dibayar lewat Pengajuan Upah Penjahit — tanda transfer terkunci supaya tidak dibayar dobel.'); return }
     if (!confirm(`Batalkan tanda sudah transfer untuk ${t.nama}?`)) return
     try {
       const upd = { [`tailorPayments.${id}`]: deleteField(), updatedAt: Timestamp.now() }
