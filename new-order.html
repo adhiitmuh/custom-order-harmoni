@@ -61,7 +61,7 @@
         <div class="form-group">
           <label>No. WhatsApp / Email <span class="req">*</span></label>
           <input type="text" id="customerContact" inputmode="tel" placeholder="08xx / email@…" required autocomplete="off">
-          <p class="form-hint">Isi nomor dulu — kalau customer lama, nama terisi otomatis. Hanya terlihat Owner & CS.</p>
+          <p class="form-hint">Isi nomor (atau ketik nama) — kalau customer lama, data &amp; riwayatnya muncul otomatis. Hanya terlihat Owner & CS.</p>
           <div id="returningCustomerHint" style="display:none;margin-top:8px;border-radius:10px;padding:10px 12px;font-size:12px;border:1.5px solid rgba(3,69,67,.15);background:rgba(3,69,67,.03)"></div>
         </div>
         <div class="form-group">
@@ -445,10 +445,72 @@
       const rid = itemRowCount; calcRow(rid); matchItemToPrice(rid); showTierButtons(rid)
     }
     recalcTotal()
-    document.getElementById('itemRows').scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // Ikut disalin: foto desain, rincian ukuran, kode warna
+    _ulang = { dari: o.orderNumber || id, desain: (o.designFiles || []).filter(f => /^https:\/\//.test(f)), kodeWarna: o.kodeWarna?.warna?.length ? { ...o.kodeWarna, disalinDari: o.orderNumber || '' } : null }
+    if (o.sizeBreakdown) restoreSizeBreakdown(o.sizeBreakdown)
+    tampilDesainUlang()
+    const ada = [_ulang.desain.length && `${_ulang.desain.length} foto desain`, o.sizeBreakdown && 'rincian ukuran', _ulang.kodeWarna && 'kode warna'].filter(Boolean)
+    if (ada.length) document.getElementById('fileList').scrollIntoView({ behavior: 'smooth', block: 'center' })
+    else document.getElementById('itemRows').scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+  let _ulang = { dari: '', desain: [], kodeWarna: null }
+  const fotoUrl = f => /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(f.split('?')[0]) || /%2F[^?]*\.(jpg|jpeg|png|gif|webp)\?/i.test(f)
+  function tampilDesainUlang() {
+    let box = document.getElementById('desainUlang')
+    if (!box) { box = document.createElement('div'); box.id = 'desainUlang'; document.getElementById('fileList').after(box) }
+    if (!_ulang.desain.length && !_ulang.kodeWarna) { box.innerHTML = ''; return }
+    box.innerHTML = `<div style="margin-top:10px;padding:10px;border:1.5px solid rgba(3,69,67,.15);border-radius:10px;background:rgba(3,69,67,.03)">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;font-weight:700;color:var(--green)">🔁 Disalin dari ${escHtml(_ulang.dari)}
+        <button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="hapusDesainUlang()">✕ Jangan pakai</button></div>
+      ${_ulang.desain.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${_ulang.desain.map((f, i) => `<div style="position:relative">
+        ${fotoUrl(f) ? `<img src="${escHtml(f)}" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid rgba(3,69,67,.12)">` : `<div style="width:64px;height:64px;border-radius:8px;border:1px solid rgba(3,69,67,.12);display:flex;align-items:center;justify-content:center;font-size:22px;background:#fff">📎</div>`}
+        <button type="button" onclick="hapusDesainUlang(${i})" title="Hapus foto ini" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#b91c1c;color:#fff;font-size:12px;cursor:pointer;line-height:1">×</button></div>`).join('')}</div>` : ''}
+      ${_ulang.kodeWarna ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:11px;color:rgba(3,69,67,.65)">🎨 Kode warna: ${_ulang.kodeWarna.warna.map(w => `<span style="display:inline-flex;align-items:center;gap:4px"><span style="width:14px;height:14px;border-radius:4px;background:${escHtml(w.hex)};box-shadow:0 0 0 1px rgba(0,0,0,.15)"></span>${escHtml(w.nama || w.hex)}</span>`).join(' ')}</div>` : ''}
+      <div style="font-size:11px;color:rgba(3,69,67,.5);margin-top:6px">Ikut tersimpan di order baru. Desain baru tetap bisa ditambah lewat tombol di atas.</div></div>`
+  }
+  window.hapusDesainUlang = function(i) {
+    if (i === undefined) _ulang = { dari: '', desain: [], kodeWarna: null }
+    else _ulang.desain.splice(i, 1)
+    tampilDesainUlang()
   }
 
-  document.getElementById('customerName').addEventListener('input', function() { this.dataset.otomatis = '0' })
+  document.getElementById('customerName').addEventListener('input', function() {
+    this.dataset.otomatis = '0'
+    clearTimeout(_namaTimer); _namaTimer = setTimeout(() => saranPelanggan(this), 450)
+  })
+  document.getElementById('customerName').addEventListener('blur', () => setTimeout(() => { const b = document.getElementById('saranPelanggan'); if (b && !b._sentuh) b.remove() }, 250))
+  // Saran pelanggan lama saat mengetik nama (bila nomor WA belum diisi) → pilih = nomor & riwayat terisi
+  let _namaTimer = null
+  async function saranPelanggan(inp) {
+    const q = inp.value.trim().toUpperCase(), lama = document.getElementById('saranPelanggan')
+    if (lama) lama.remove()
+    if (q.length < 3 || document.getElementById('customerContact').value.trim()) return
+    const snap = await getDocs(query(collection(db, 'orders'), where('customerName', '>=', q), where('customerName', '<=', q + '\uf8ff'), limit(40))).catch(() => ({ docs: [] }))
+    if (inp.value.trim().toUpperCase() !== q || document.getElementById('customerContact').value.trim()) return
+    const per = new Map()
+    snap.docs.forEach(d => { const o = d.data(); if (!o.customerContact) return
+      const k = String(o.customerName || '').toUpperCase() + '|' + String(o.customerContact).replace(/\D/g, '').replace(/^(62|0)/, '')
+      const g = per.get(k) || { nama: String(o.customerName || '').toUpperCase(), kontak: o.customerContact, n: 0, akhir: 0, div: new Set() }
+      g.n++; g.div.add(o.division); const t = o.createdAt?.seconds || 0; if (t > g.akhir) { g.akhir = t; g.kontak = o.customerContact }
+      per.set(k, g) })
+    const daftar = [...per.values()].sort((a, b) => b.akhir - a.akhir).slice(0, 8)
+    if (!daftar.length) return
+    const box = document.createElement('div'); box.id = 'saranPelanggan'
+    const r = inp.getBoundingClientRect()
+    box.style.cssText = `position:absolute;left:${r.left + scrollX}px;top:${r.bottom + scrollY + 2}px;width:${Math.min(Math.max(r.width, 280), innerWidth - 16)}px;max-height:300px;overflow-y:auto;background:#fff;border:1.5px solid #034543;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);z-index:3000;font-size:12px`
+    box.innerHTML = `<div style="padding:5px 10px;font-size:10px;font-weight:700;color:rgba(3,69,67,.5);background:#f6faf9">CUSTOMER LAMA — ketuk untuk pakai nomor & lihat riwayat</div>` +
+      daftar.map((g, i) => `<div data-i="${i}" style="padding:8px 10px;cursor:pointer;border-top:1px solid rgba(3,69,67,.07)">
+        <b>${escHtml(g.nama)}</b> <span style="color:rgba(3,69,67,.55)">· ${escHtml(g.kontak)}</span>
+        <div style="font-size:11px;color:rgba(3,69,67,.5)">${g.n} order · ${[...g.div].map(d => (DIVISION_META[d]?.icon || '') + ' ' + (DIVISION_META[d]?.label || d || '')).join(', ')}${g.akhir ? ' · terakhir ' + new Date(g.akhir * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></div>`).join('')
+    box.addEventListener('pointerdown', () => { box._sentuh = true })
+    box.querySelectorAll('[data-i]').forEach(el => el.onclick = () => {
+      const g = daftar[+el.dataset.i]; box.remove()
+      inp.value = g.nama; inp.dataset.otomatis = '1'
+      const c = document.getElementById('customerContact'); c.value = g.kontak
+      lookupReturningCustomer(g.kontak); debouncedSaveDraft?.()
+    })
+    document.body.appendChild(box)
+  }
   document.getElementById('customerContact').addEventListener('input', function() {
     clearTimeout(_contactLookupTimer)
     document.getElementById('returningCustomerHint').style.display = 'none'
@@ -1460,6 +1522,8 @@
           setStatus(`Upload file (0/${files.length})…`)
           designFiles = await uploadFiles(orderId, files)
         }
+        // Foto desain yang disalin dari order lama (Ulangi item) — pakai file yang sama, tidak perlu upload lagi
+        designFiles = [..._ulang.desain, ...designFiles]
 
         // Foto bukti DP
         let buktiDp = null
@@ -1490,6 +1554,8 @@
           notes: document.getElementById('notes').value.trim(),
           varian: getItemRows().map(i => i.varian).filter(Boolean).join(', ') || null,
           sizeBreakdown: getSizeBreakdown() || null,
+          ...(_ulang.kodeWarna ? { kodeWarna: _ulang.kodeWarna } : {}),
+          ...(_ulang.dari ? { ulangDari: _ulang.dari } : {}),
           hargaModal: (window.recalcAutoModal(), _autoHargaModal > 0 ? _autoHargaModal : null),
           sumberOrder: document.getElementById('sumberOrder').value || 'staff',
           agentSessionId: '',
