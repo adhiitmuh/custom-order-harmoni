@@ -16,8 +16,9 @@
   <link rel="stylesheet" href="css/style.css?v=20261108a">
   <style>
     .price-table { table-layout:fixed; width:max-content; min-width:100%; border-collapse:collapse; font-size:13px; }
-    /* Judul kolom menempel di atas saat tabel di-scroll (tabel punya area scroll sendiri, setinggi layar) */
-    .price-scroll { overflow:auto; max-height:calc(100vh - 120px); max-height:calc(100dvh - 120px); }
+    /* Tabel ikut tergulir bersama halaman (tanpa kotak gulir di dalam); geser ke samping bila kolom lebih lebar.
+       Judul kolom melayang di atas layar lewat skrip di bawah. */
+    .price-scroll { overflow-x:auto; overflow-y:hidden; }
     .price-table thead th { position:sticky; top:0; z-index:3; background:#fbfdfc; box-shadow:0 1px 0 rgba(3,69,67,.1); }
     .price-table th { position:sticky; text-align:left; padding:8px 6px; font-size:10px; font-weight:700; letter-spacing:.05em; color:rgba(3,69,67,.45); border-bottom:2px solid rgba(3,69,67,.1); white-space:nowrap; overflow:hidden; user-select:none; }
     .price-table th:first-child { padding-left:10px; }
