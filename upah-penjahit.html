@@ -220,7 +220,8 @@
           <div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:2px">${k.t.qty ? esc(k.t.qty) + ' pcs' : ''}${k.t.catatan ? ' · ' + esc(k.t.catatan) : ''}${k.o.dueDate ? ' · target ' + esc(k.o.dueDate) : ''}</div>
           ${alasan ? `<div style="font-size:11px;color:#b45309;margin-top:2px">⚠ ${alasan}</div>` : `
           <div class="up-isi">
-            <input type="text" inputmode="numeric" class="isiUpah" data-order="${k.o.id}" data-entry="${esc(k.t.id)}" placeholder="Upah (Rp) *" value="${Number(k.t.upah) > 0 ? Math.round(k.t.upah).toLocaleString('id-ID') : ''}" oninput="fmtUpah(this)">
+            ${(() => { const otomatis = +k.t.upahPerPcs > 0 && +k.t.qty > 0, nilai = otomatis ? k.t.upahPerPcs * k.t.qty : +k.t.upah, kunci = otomatis && profile.role !== 'owner'
+              return `<input type="text" inputmode="numeric" class="isiUpah" data-order="${k.o.id}" data-entry="${esc(k.t.id)}" placeholder="Upah (Rp) *" value="${nilai > 0 ? Math.round(nilai).toLocaleString('id-ID') : ''}" oninput="fmtUpah(this)" ${kunci ? `readonly title="Dihitung otomatis: ${k.t.qty} pcs × Rp${Number(k.t.upahPerPcs).toLocaleString('id-ID')} — ubah lewat order" style="background:#f1f5f9;font-weight:700"` : ''}>` })()}
             <input type="text" class="isiKet" data-order="${k.o.id}" data-entry="${esc(k.t.id)}" placeholder="Keterangan harga * — cth: 25 pcs × Rp19.000 jahit jersey" value="${esc(ketBawaan(k.t))}" oninput="hitungDipilih()">
           </div>`}
         </div>
