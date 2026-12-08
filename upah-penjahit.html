@@ -257,7 +257,7 @@
     for (const c of dipilih) {
       const v = isianDari(c), msg = cekUpahKet(v.upah, v.ketHarga); if (!msg) continue
       const o = orders.find(x => x.id === c.dataset.order), t = totalDariKet(v.ketHarga)
-      if (confirm(`${o?.orderNumber || ''}: ${msg}\n\nOK = pakai Rp${t.toLocaleString('id-ID')} (sesuai keterangan)\nBatal = perbaiki sendiri dulu`)) {
+      if (confirm(`${o?.orderNumber || ''}: ${msg}\n\nOK = pakai Rp${t.toLocaleString('id-ID')} (sesuai keterangan)\nBatal = pilihan lain`)) {
         const el = document.querySelector(`.isiUpah[data-order="${c.dataset.order}"][data-entry="${c.dataset.entry}"]`); if (el) { el.value = t.toLocaleString('id-ID'); el.dispatchEvent(new Event('input', { bubbles: true })) }
       } else if (!confirm(`Tetap ajukan Rp${v.upah.toLocaleString('id-ID')} untuk ${o?.orderNumber || ''}?\n(mis. sisa kekurangan bayar — sebaiknya tulis di keterangan, cth: "sisa kurang bayar 70.000")\n\nOK = tetap · Batal = perbaiki dulu`)) { el_fokus(c); return }
     }
