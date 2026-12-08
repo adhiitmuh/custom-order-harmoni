@@ -57,3 +57,21 @@ export function divisiBolehAjukanUpah(profile) {
   if (profile.role === 'cs' && (profile.merangkapProduction || profile.apps?.custom_order?.merangkapProduction === true)) return DIVISI_PENJAHIT.filter(d => divs.includes(d))
   return []
 }
+
+// Total upah menurut keterangan harga: jumlah semua angka setelah "=" (mis. "8 pcs × 10.000 = 80.000"),
+// kalau tidak ada "=", jumlah "N pcs × harga". null bila keterangan tidak berisi hitungan.
+export function totalDariKet(ket) {
+  const angka = t => +String(t).replace(/[^\d]/g, '') || 0
+  const s = String(ket || '')
+  const sama = [...s.matchAll(/=\s*(?:rp\.?\s*)?([\d.,]+)/gi)].map(m => angka(m[1].replace(/[.,]\d{1,2}$/, '')))
+  if (sama.length) return sama.reduce((a, b) => a + b, 0) || null
+  const kali = [...s.matchAll(/(\d+)\s*(?:pcs|pc|potong|stel|set)?\s*[x×*]\s*(?:rp\.?\s*)?([\d.]+)/gi)].map(m => angka(m[1]) * angka(m[2]))
+  return kali.length ? kali.reduce((a, b) => a + b, 0) || null : null
+}
+// Cek upah vs keterangan → pesan peringatan atau '' bila cocok / tidak bisa dicek
+export function cekUpahKet(upah, ket) {
+  const t = totalDariKet(ket)
+  if (!t || !upah || Math.abs(t - upah) < 1) return ''
+  const rp = n => 'Rp' + Number(n).toLocaleString('id-ID')
+  return `Upah diisi ${rp(upah)}, tetapi keterangan "${ket}" menghitung ${rp(t)}.`
+}

@@ -93,7 +93,7 @@
   import { requireAuth, getProfile, dataAuthReady, ordersQuery, canSeeOrder } from './js/auth.js'
   import { collection, getDocs, getDoc, doc, setDoc, updateDoc, writeBatch, where, Timestamp, query, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { ref, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
-  import { daftarPenjahit, pembayaranPenjahit, DIVISI_PENJAHIT, divisiBolehAjukanUpah } from './js/penjahit.js?v=20261117a'
+  import { daftarPenjahit, pembayaranPenjahit, DIVISI_PENJAHIT, divisiBolehAjukanUpah, cekUpahKet, totalDariKet } from './js/penjahit.js?v=20261208a'
   import { normalNoWa } from './js/notifwa.js'
   import { compressImage } from './js/image.js'
 
@@ -245,6 +245,7 @@
     document.getElementById('btnBuat').disabled = !dipilih.length
   }
 
+  const el_fokus = c => document.querySelector(`.isiUpah[data-order="${c.dataset.order}"][data-entry="${c.dataset.entry}"]`)?.focus()
   window.buatPengajuan = async function() {
     if (!bolehDivisi.length) return
     const kunci = document.getElementById('pilihPenjahit').value
@@ -252,6 +253,14 @@
     const dipilih = [...document.querySelectorAll('.cekKerjaan:checked')]
     const kurang = dipilih.filter(c => { const v = isianDari(c); return !v.upah || !v.ketHarga })
     if (kurang.length) { hitungDipilih(); alert(`Isi upah dan keterangan harga untuk semua kerjaan yang dicentang (${kurang.length} belum lengkap).`); return }
+    // Upah harus sama dengan hitungan di keterangan (mis. 8 pcs × 10.000 = 80.000 → upah 80.000, bukan 10.000)
+    for (const c of dipilih) {
+      const v = isianDari(c), msg = cekUpahKet(v.upah, v.ketHarga); if (!msg) continue
+      const o = orders.find(x => x.id === c.dataset.order), t = totalDariKet(v.ketHarga)
+      if (confirm(`${o?.orderNumber || ''}: ${msg}\n\nOK = pakai Rp${t.toLocaleString('id-ID')} (sesuai keterangan)\nBatal = perbaiki sendiri dulu`)) {
+        const el = document.querySelector(`.isiUpah[data-order="${c.dataset.order}"][data-entry="${c.dataset.entry}"]`); if (el) { el.value = t.toLocaleString('id-ID'); el.dispatchEvent(new Event('input', { bubbles: true })) }
+      } else if (!confirm(`Tetap ajukan Rp${v.upah.toLocaleString('id-ID')} untuk ${o?.orderNumber || ''}?\n(mis. sisa kekurangan bayar — sebaiknya tulis di keterangan, cth: "sisa kurang bayar 70.000")\n\nOK = tetap · Batal = perbaiki dulu`)) { el_fokus(c); return }
+    }
     const items = dipilih.map(c => {
       const o = orders.find(x => x.id === c.dataset.order)
       const e = daftarPenjahit(o).find(x => x.id === c.dataset.entry)
