@@ -615,6 +615,7 @@
                           <button onclick="salinRek('${esc(m.noRek)}')" style="font-size:10px;padding:1px 7px;border-radius:999px;border:1px solid rgba(7,89,133,.3);background:white;color:#075985;cursor:pointer;font-family:inherit">Salin</button></div>`
                       : `<div style="font-size:11px;color:#b45309;margin-top:2px">🏦 Rekening belum ada${bolehUbah ? ' — tekan Edit untuk mengisi' : ''}</div>` })()}
                     <div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:2px">${t.qty ? esc(t.qty) + ' pcs' : ''}${t.qty && t.catatan ? ' · ' : ''}${esc(t.catatan || '')}${!t.qty && !t.catatan ? 'Bagian belum diisi' : ''}</div>
+                    ${t.alasanTambahan ? `<div style="font-size:11px;color:#b45309;margin-top:2px;font-weight:700">⚠️ Tambahan — sebelumnya sudah dibayar ${fmtCurrency(t.sudahDibayarSebelumnya || 0)}: ${esc(t.alasanTambahan)}</div>` : ''}
                     ${t.ketHarga ? `<div style="font-size:11px;color:#7c3aed;margin-top:2px">💬 ${esc(t.ketHarga)}</div>` : (t.upah ? '<div style="font-size:11px;color:#b45309;margin-top:2px">Keterangan harga belum diisi</div>' : '')}
                   </div>
                   <div style="text-align:right;font-size:13px;font-weight:700">${t.upah ? fmtCurrency(t.upah) : '<span style="font-size:11px;color:#b45309">upah belum diisi</span>'}</div>
@@ -2123,6 +2124,17 @@
         await updateDoc(doc(db, 'penjahit', m.id), upd)
         Object.assign(m, upd)
       }
+      // Penjahit yang sama sudah dibayar untuk order ini → entri baru wajib diberi alasan (kerjaan tambahan / kekurangan bayar)
+      let tambahan = null
+      if (!document.getElementById('pjId').value) {
+        const sudah = daftarPenjahit(order).filter(t => (t.penjahitId ? t.penjahitId === m.id : String(t.nama || '').trim().toLowerCase() === m.nama.trim().toLowerCase()) && pembayaranPenjahit(order, t))
+        if (sudah.length) {
+          const tot = sudah.reduce((a, t) => a + (+pembayaranPenjahit(order, t).jumlah || +t.upah || 0), 0)
+          const alasan = prompt(`⚠️ ${m.nama} SUDAH DIBAYAR ${fmtCurrency(tot)} untuk order ini.\nKerjaan baru ini akan bisa diajukan lagi ke Owner.\n\nTulis alasannya (wajib), cth: "kekurangan bayar — Sabtu baru dibayar 10.000" atau "tambahan 5 pcs celana":`, '')
+          if (!alasan || alasan.trim().length < 5) { alert('Dibatalkan — alasan wajib diisi supaya Owner tahu ini bukan pengajuan dobel.'); btn.disabled = false; btn.textContent = 'Simpan'; return }
+          tambahan = { alasanTambahan: alasan.trim(), sudahDibayarSebelumnya: tot }
+        }
+      }
       const id = document.getElementById('pjId').value || ('pj' + Date.now().toString(36))
       const data = {
         id, penjahitId: m.id, nama: m.nama,
@@ -2134,6 +2146,8 @@
       const selItem = document.getElementById('pjItem')
       const itemDipilih = selItem && (order.orderItems || [])[selItem.value]
       if (itemDipilih) { data.itemKey = kunciItem(itemDipilih); if (_upahPerPcs) data.upahPerPcs = _upahPerPcs }
+      if (tambahan) Object.assign(data, tambahan)
+      else { const lamaE = daftarPenjahit(order).find(t => t.id === id); if (lamaE?.alasanTambahan) Object.assign(data, { alasanTambahan: lamaE.alasanTambahan, sudahDibayarSebelumnya: lamaE.sudahDibayarSebelumnya }) }
       const lama = daftarPenjahit(order)
       const idx = lama.findIndex(t => t.id === id)
       const list = lama.filter(t => t.id !== id)

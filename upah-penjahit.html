@@ -164,6 +164,9 @@
   // Keterangan harga bawaan dari upah per pcs (daftar upah jahit)
   const ketBawaan = t => t.ketHarga || (t.upahPerPcs && t.qty ? `${t.qty} pcs × ${rp(t.upahPerPcs)}${t.itemKey ? ' · ' + t.itemKey : ''}` : '')
 
+  // Upah penjahit yang sama untuk order yang sama yang SUDAH dibayar (entri lain) → tanda supaya tidak dikira dobel
+  const dibayarSebelumnya = (o, t) => daftarPenjahit(o).filter(x => x.id !== t.id && kunciPenjahit(x) === kunciPenjahit(t) && pembayaranPenjahit(o, x))
+    .reduce((a, x) => a + (+pembayaranPenjahit(o, x).jumlah || +x.upah || 0), 0)
   function semuaKerjaan() {
     const aktif = sedangDiajukan()
     const hasil = []
@@ -213,6 +216,7 @@
           <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
             <div style="font-size:13px;font-weight:700"><a href="order.html?id=${k.o.id}" target="_blank" style="color:var(--green)">${esc(k.o.orderNumber || '')}</a> · ${esc(k.o.customerName || '')}</div>
           </div>
+          ${(() => { const sb = dibayarSebelumnya(k.o, k.t); return sb ? `<div style="font-size:11px;color:#b45309;font-weight:700;margin-top:2px">⚠️ Order ini sudah dibayar ${rp(sb)} ke penjahit ini${k.t.alasanTambahan ? ' — ' + esc(k.t.alasanTambahan) : ' — pastikan ini bukan dobel'}</div>` : '' })()}
           <div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:2px">${k.t.qty ? esc(k.t.qty) + ' pcs' : ''}${k.t.catatan ? ' · ' + esc(k.t.catatan) : ''}${k.o.dueDate ? ' · target ' + esc(k.o.dueDate) : ''}</div>
           ${alasan ? `<div style="font-size:11px;color:#b45309;margin-top:2px">⚠ ${alasan}</div>` : `
           <div class="up-isi">
@@ -266,7 +270,8 @@
       const e = daftarPenjahit(o).find(x => x.id === c.dataset.entry)
       const v = isianDari(c)
       return { orderId: o.id, orderNumber: o.orderNumber || '', customerName: o.customerName || '', division: o.division,
-               entryId: e.id, qty: e.qty || null, upah: v.upah, ketHarga: v.ketHarga, catatan: e.catatan || '' }
+               entryId: e.id, qty: e.qty || null, upah: v.upah, ketHarga: v.ketHarga, catatan: e.catatan || '',
+               ...(dibayarSebelumnya(o, e) ? { sudahDibayar: dibayarSebelumnya(o, e), alasanTambahan: e.alasanTambahan || '' } : {}) }
     })
     if (!items.length) return
     const aktif = sedangDiajukan()
@@ -327,7 +332,7 @@
   }
 
   function pesanWa(p) {
-    const baris = (p.items || []).map((it, i) => `${i + 1}. ${it.orderNumber} · ${it.customerName}${it.qty ? ' · ' + it.qty + ' pcs' : ''} · *${rp(it.upah)}*${it.ketHarga ? '\n    ' + it.ketHarga : ''}`).join('\n')
+    const baris = (p.items || []).map((it, i) => `${i + 1}. ${it.orderNumber} · ${it.customerName}${it.qty ? ' · ' + it.qty + ' pcs' : ''} · *${rp(it.upah)}*${it.ketHarga ? '\n    ' + it.ketHarga : ''}${it.sudahDibayar ? `\n    ⚠️ _Order ini sebelumnya SUDAH dibayar ${rp(it.sudahDibayar)}${it.alasanTambahan ? ' — ' + it.alasanTambahan : ''}_` : ''}`).join('\n')
     return `🧵 *Pengajuan Upah Penjahit*\n\nPenjahit: *${p.penjahitNama}*\nRekening: ${p.noRek ? `${p.bank} ${p.noRek} a.n. ${p.atasNama}` : '(belum ada)'}\n\n${baris}\n\n*Total: ${rp(p.total)}* (${(p.items || []).length} order)${p.catatan ? '\nCatatan: ' + p.catatan : ''}\nDiajukan oleh: ${p.dibuatOleh}\n\nCek & tandai sudah transfer:\n${APP_URL}upah-penjahit.html?id=${p.id}`
   }
   window.kirimWa = function(id) {
@@ -399,7 +404,9 @@
           <button class="btn btn-ghost btn-sm" style="font-size:10px;padding:2px 8px" onclick="salin('${esc(p.noRek)}')">Salin</button></div>` : '<div class="rek" style="margin-bottom:8px;color:#b45309">🏦 Rekening belum ada</div>'}
         <div style="font-size:12px;margin-bottom:8px">${(p.items || []).map((it, i) => `<div style="padding:4px 0;border-bottom:1px solid rgba(3,69,67,.06)">
           <div style="display:flex;justify-content:space-between;gap:8px"><span>${i + 1}. <a href="order.html?id=${it.orderId}" target="_blank" style="color:var(--green)">${esc(it.orderNumber)}</a> · ${esc(it.customerName)}${it.qty ? ' · ' + esc(it.qty) + ' pcs' : ''}</span><b>${rp(it.upah)}</b></div>
-          ${it.ketHarga ? `<div style="font-size:11px;color:#7c3aed;margin-top:1px">💬 ${esc(it.ketHarga)}</div>` : ''}</div>`).join('')}</div>
+          ${it.ketHarga ? `<div style="font-size:11px;color:#7c3aed;margin-top:1px">💬 ${esc(it.ketHarga)}</div>` : ''}
+          ${(() => { const o = orders.find(x => x.id === it.orderId), e = o && daftarPenjahit(o).find(x => x.id === it.entryId), sb = it.sudahDibayar || (e ? dibayarSebelumnya(o, e) : 0)
+            return sb ? `<div style="font-size:11px;color:#b45309;font-weight:700;margin-top:1px">⚠️ Order ini sebelumnya sudah dibayar ${rp(sb)} ke penjahit ini${(it.alasanTambahan || e?.alasanTambahan) ? ' — ' + esc(it.alasanTambahan || e.alasanTambahan) : ''}</div>` : '' })()}</div>`).join('')}</div>
         ${statusWa}
         ${st === 'dibayar' ? `<div style="font-size:12px;color:#047857;font-weight:700">✓ Ditransfer ${rp(p.jumlahDibayar ?? p.total)} oleh ${esc(p.dibayarOleh || '')} · ${tgl(p.dibayarAt)}</div>
           ${p.buktiTransfer ? `<a href="${esc(p.buktiTransfer)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px"><img src="${esc(p.buktiTransfer)}" alt="Bukti transfer" style="max-width:180px;max-height:140px;border-radius:8px;border:1px solid rgba(3,69,67,.12)"><div style="font-size:11px;color:var(--green);font-weight:700">📷 Lihat bukti transfer</div></a>` : '<div style="font-size:11px;color:rgba(3,69,67,.45);margin-top:4px">Tanpa foto bukti transfer</div>'}
