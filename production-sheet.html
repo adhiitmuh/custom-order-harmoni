@@ -119,7 +119,7 @@
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, getActiveDivisions, hasProductionAccess, canSeeOrder, csRangkapDivisi, divisiSaya } from './js/auth.js'
   import { collection, getDocs, doc, updateDoc, query, where, orderBy, Timestamp, writeBatch, onSnapshot, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
-  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus } from './js/perubahan.js?v=20261210a'
+  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus } from './js/perubahan.js?v=20261210b'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
   import { STATUS_LABEL, fmtCurrency, fmtDate } from './js/utils.js'
@@ -377,7 +377,7 @@
     wrap.querySelector('#nsSimpan').onclick = async () => {
       const semua = wrap.querySelector('#nsSemua')?.checked, sasaran = new Set([i, ...(semua ? lainPapan.map(x => x.j) : [])])
       const items = (o.orderItems || []).map((x, j) => sasaran.has(j) ? { ...x, namaCustom: daftar().join('\n') || null } : x)
-      if (!konfirmasiUbahSaatProduksi(o)) return
+      if (!konfirmasiUbahSaatProduksi(o, _profile, { orderItems: items })) return
       try { await updateDoc(doc(db, 'orders', orderId), { orderItems: items, updatedAt: Timestamp.now(), ...catatPerubahan(o, orderId, { orderItems: items }, _profile) }); o.orderItems = items; wrap.remove(); renderTable() }
       catch (e) { alert('Gagal menyimpan: ' + e.message) }
     }

@@ -247,6 +247,17 @@
         </label>
       </div>
 
+      <!-- SOP: ketentuan wajib disampaikan ke customer -->
+      <div class="card" id="ketentuanCard" style="margin-bottom:16px;border:1.5px solid #fde68a;background:#fffbeb">
+        <label style="display:flex;align-items:flex-start;gap:12px;cursor:pointer;user-select:none">
+          <input type="checkbox" id="ketentuanOk" style="width:20px;height:20px;accent-color:var(--green);flex-shrink:0;margin-top:2px">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:#92400e">📌 Sudah saya sampaikan ke customer <span class="req">*</span></div>
+            <div style="font-size:12px;color:#92400e;margin-top:3px;line-height:1.5">Customer sudah memeriksa <b>desain, nama, ukuran & jumlah</b>, dan paham bahwa <b>pesanan yang sudah masuk produksi tidak dapat diubah lagi</b> — sesuai kesepakatan awal. (Ketentuan ini juga tertulis di invoice & pesan WA.)</div>
+          </div>
+        </label>
+      </div>
+
       <div style="display:flex;gap:12px;padding-bottom:24px">
         <a href="orders.html" class="btn btn-ghost" style="flex:1;justify-content:center">Batal</a>
         <button type="submit" class="btn btn-primary" style="flex:1;justify-content:center" id="submitBtn">Buat Order</button>
@@ -1442,6 +1453,7 @@
 
     if (!selectedDiv) { errEl.textContent = 'Pilih divisi terlebih dahulu'; errEl.style.display=''; return }
     if (!document.getElementById('lokasiId').value) { errEl.textContent = 'Pilih lokasi order masuk'; errEl.style.display=''; return }
+    if (!isMarketplace() && !document.getElementById('ketentuanOk').checked) { errEl.textContent = 'Centang "Sudah saya sampaikan ke customer" — sampaikan dulu bahwa pesanan yang sudah diproduksi tidak dapat diubah.'; errEl.style.display=''; document.getElementById('ketentuanCard').scrollIntoView({ behavior: 'smooth', block: 'center' }); return }
     const noMp = (document.getElementById('noPesananMp')?.value || '').trim().toUpperCase()
     if (isMarketplace()) {
       if (!noMp) { errEl.textContent = 'Isi No. Pesanan Marketplace'; errEl.style.display=''; return }
@@ -1554,6 +1566,7 @@
           notes: document.getElementById('notes').value.trim(),
           varian: getItemRows().map(i => i.varian).filter(Boolean).join(', ') || null,
           sizeBreakdown: getSizeBreakdown() || null,
+          ...(!isMarketplace() ? { ketentuanDisampaikan: { oleh: profile.name || '', at: now } } : {}),
           ...(_ulang.kodeWarna ? { kodeWarna: _ulang.kodeWarna } : {}),
           ...(_ulang.dari ? { ulangDari: _ulang.dari } : {}),
           hargaModal: (window.recalcAutoModal(), _autoHargaModal > 0 ? _autoHargaModal : null),

@@ -60,10 +60,23 @@ export function catatPerubahan(order, orderId, baru, profile) {
   }
 }
 
-// Peringatan sebelum mengubah order yang sudah diproduksi (bukan oleh orang produksi sendiri)
-export function konfirmasiUbahSaatProduksi(order) {
+export const PESAN_KUNCI = 'Pesanan yang sudah masuk produksi tidak dapat diubah lagi (desain, nama, ukuran, jumlah, item) — sesuai kesepakatan awal.'
+// Setelah produksi mulai, isi pesanan (item, nama, qty, ukuran, varian, catatan, desain) hanya boleh diubah Owner.
+// Deadline & nama pemesan tidak dikunci.
+export function dikunciProduksi(order, profile, baru) {
+  if (!sudahProduksi(order) || profile?.role === 'owner') return false
+  if (!baru) return true
+  return bedaOrder(order, baru).some(t => !/^(Deadline|Nama pemesan)/.test(t))
+}
+// Dipanggil sebelum menyimpan perubahan: CS diblokir; Owner diberi peringatan dulu
+export function konfirmasiUbahSaatProduksi(order, profile, baru) {
   if (!sudahProduksi(order)) return true
-  return confirm('⚠️ Order ini SUDAH DIKERJAKAN produksi.\n\nPerubahan akan ditandai merah dan dikirim ke notifikasi produksi, dan produksi harus menekan "Sudah dicek".\nPastikan juga kabari produksi langsung (chat internal / WA).\n\nLanjutkan mengubah?')
+  if (dikunciProduksi(order, profile, baru)) {
+    alert('🔒 Order ini SUDAH DIKERJAKAN produksi.\n\n' + PESAN_KUNCI + '\n\nKalau memang harus diubah (kesalahan dari kita / sudah disetujui), minta Owner yang mengubah.')
+    return false
+  }
+  if (profile?.role !== 'owner') return true
+  return confirm('⚠️ Order ini SUDAH DIKERJAKAN produksi.\n\nPerubahan akan ditandai merah ke produksi sampai mereka menekan "Sudah dicek". Kabari juga produksi langsung.\n\nLanjutkan mengubah?')
 }
 
 // Notifikasi lonceng saat status berubah (mis. produksi menandai Selesai → CS langsung tahu)

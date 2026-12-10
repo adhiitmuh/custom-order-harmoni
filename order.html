@@ -84,7 +84,7 @@
 <script type="module">
   import { db, storage, auth } from './js/config.js'
   import { requireAuth, getProfile, dataAuthReady, hasProductionAccess, divisiSaya, canSeeOrder } from './js/auth.js'
-  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus, sudahProduksi } from './js/perubahan.js?v=20261210a'
+  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus, sudahProduksi, PESAN_KUNCI } from './js/perubahan.js?v=20261210b'
   import { doc, getDoc, updateDoc, addDoc, collection, query, orderBy, where, getDocs, Timestamp, deleteDoc, setDoc, onSnapshot, arrayUnion, arrayRemove, deleteField, increment, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { compressImage } from './js/image.js'
   import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -1358,6 +1358,7 @@
             </p>
           </div>` : ''}
           <div style="border-top:1px solid rgba(3,69,67,.08);padding-top:18px;text-align:center">
+            <p style="font-size:10.5px;color:rgba(3,69,67,.7);margin-bottom:8px;border:1px dashed rgba(3,69,67,.25);border-radius:8px;padding:6px 10px;text-align:left">📌 <b>Ketentuan:</b> mohon periksa kembali desain, nama, ukuran & jumlah sebelum konfirmasi. ${PESAN_KUNCI}</p>
             <p style="font-size:12px;color:rgba(3,69,67,.6)">Terima kasih telah mempercayakan pesanan Anda kepada <strong>Harmoni</strong></p>
             <p style="font-size:9px;color:rgba(3,69,67,.35);margin-top:6px">Makassar, Sulawesi Selatan</p>
           </div>
@@ -1522,6 +1523,7 @@
         catch (e) { alert(e.message); return }
       }
       const batchEdit = writeBatch(db)
+      if (!konfirmasiUbahSaatProduksi(order, profile, editUpdates)) { btn.disabled = false; btn.textContent = 'Simpan'; return }
       Object.assign(editUpdates, catatPerubahan(order, orderId, editUpdates, profile))
       batchEdit.update(doc(db,'orders',orderId), editUpdates)
       if (dpBaru !== lamaDp) {
@@ -1944,6 +1946,7 @@
 
   window.addDesignFiles = async function(input) {
     if (!input.files.length) return
+    if (!konfirmasiUbahSaatProduksi(order, getProfile(), { _desainBaru: input.files.length })) { input.value = ''; return }
     const progressEl = document.getElementById('designFilesProgress')
     if (progressEl) { progressEl.style.display = ''; progressEl.textContent = '⏳ Memproses & mengupload foto desain…' }
     try {
@@ -2360,7 +2363,7 @@
       return { ...item, qty, subtotal }
     })
     const totalPrice = items.reduce((s, item) => s + (item.subtotal||0), 0)
-    if (!konfirmasiUbahSaatProduksi(order)) return
+    if (!konfirmasiUbahSaatProduksi(order, getProfile(), { orderItems: items })) return
     try {
       await updateDoc(doc(db, 'orders', orderId), { orderItems: items, totalPrice, updatedAt: Timestamp.now(), ...(order.marketplace ? { depositPaid: totalPrice } : {}), ...catatPerubahan(order, orderId, { orderItems: items }, getProfile()) })
       order.orderItems = items
@@ -3050,7 +3053,7 @@
       const disetujuiLain = (order.itemDisetujui || []).filter(y => y.kunci !== kBaru && y.kunci !== kLama)
       const disetujui = !penyetuju ? disetujuiLain : [...disetujuiLain, { kunci: kBaru, name: baru.name, varian: baru.varian, harga: hargaBaru, oleh: p.name, olehUid: p.id, at: new Date().toISOString() }]
       try {
-        if (!konfirmasiUbahSaatProduksi(order)) return
+        if (!konfirmasiUbahSaatProduksi(order, p, { orderItems: items })) return
         await updateDoc(doc(db, 'orders', orderId), { orderItems: items, totalPrice, itemDisetujui: disetujui, ...(order.marketplace ? { depositPaid: totalPrice } : {}), ...catatPerubahan(order, orderId, { orderItems: items }, p),
           ...cekHarga, itemDitolak: (order.itemDitolak || []).filter(y => y.kunci !== kLama),
           itemDiganti: arrayUnion({ dari: nmIt, ke: `${baru.name}${baru.varian ? ' – ' + baru.varian : ''}`, hargaDari: Number(it.pricePerUnit ?? it.price ?? 0), hargaKe: hargaBaru, oleh: p.name, olehUid: p.id, at: new Date().toISOString() }),
@@ -3132,7 +3135,7 @@
       if (!daftar().length) { const el = wrap.querySelector('#npInfo'); el.style.color = '#b91c1c'; el.textContent = 'Daftar nama tidak boleh kosong — papan nama wajib ada namanya supaya masuk Papan Nama Sheet.'; return }
       const semua = wrap.querySelector('#npSemua')?.checked, sasaran = new Set([i, ...(semua ? lainPapan.map(x => x.j) : [])])
       const items = (order.orderItems || []).map((x, j) => sasaran.has(j) ? { ...x, namaCustom: daftar().join('\n') || null } : x)
-      if (!konfirmasiUbahSaatProduksi(order)) return
+      if (!konfirmasiUbahSaatProduksi(order, getProfile(), { orderItems: items })) return
       try { await updateDoc(doc(db, 'orders', orderId), { orderItems: items, updatedAt: Timestamp.now(), ...catatPerubahan(order, orderId, { orderItems: items }, getProfile()) }); wrap.remove(); await loadOrder(getProfile()) }
       catch (e) { alert('Gagal menyimpan: ' + e.message) }
     }
@@ -3209,6 +3212,7 @@
     const kalimat = { 'in-progress': 'sedang kami kerjakan 🧵', 'quality-check': 'sedang dalam pengecekan kualitas (QC) 🔍', done: 'sudah SELESAI dan siap diambil/dikirim ✅', delivered: 'sudah dikirim/diserahkan 📦' }[status] || STATUS_LABEL[status]
     const sisa = (order.totalPrice || 0) - (order.depositPaid || 0)
     const pesan = [`Halo Kak ${order.customerName || ''} 👋`, ``, `Pesanan *${order.orderNumber}* ${kalimat}.`,
+      status === 'in-progress' ? `\n📌 Pesanan sudah masuk produksi, jadi desain, nama, ukuran & jumlah tidak dapat diubah lagi (sesuai kesepakatan awal).` : '',
       status === 'done' && sisa > 0 ? `\nSisa pembayaran: *${fmtCurrency(sisa)}*` : '',
       chatUrl ? `\nPantau progres & diskusi: ${chatUrl}` : '', ``, `Terima kasih 🙏 — Harmoni`].filter(x => x !== '').join('\n')
     const no = String(order.customerContact || '').replace(/\D/g, '').replace(/^0/, '62')
@@ -4036,6 +4040,7 @@
       isPaid ? `✅ Status Pembayaran: LUNAS` : `⚠ Mohon segera melunasi sisa pembayaran`, ``,
       chatUrl ? `📱 *Pantau progress & diskusi desain pesanan Anda:*\n${chatUrl}` : '',
       ``,
+      `📌 _Mohon periksa kembali desain, nama, ukuran & jumlah. ${PESAN_KUNCI}_`, ``,
       `Terima kasih telah mempercayakan pesanan Anda kepada *Harmoni* 🙏`,
     ].filter(Boolean).join('\n')
   }
