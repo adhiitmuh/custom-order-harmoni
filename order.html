@@ -1367,7 +1367,7 @@
             </p>
           </div>` : ''}
           <div style="border-top:1px solid rgba(3,69,67,.08);padding-top:18px;text-align:center">
-            <p style="font-size:10.5px;color:rgba(3,69,67,.7);margin-bottom:8px;border:1px dashed rgba(3,69,67,.25);border-radius:8px;padding:6px 10px;text-align:left">📌 <b>Ketentuan:</b> mohon periksa kembali desain, nama, ukuran & jumlah sebelum konfirmasi. ${PESAN_KUNCI}</p>
+            <p style="font-size:11px;color:#92400e;margin-bottom:8px;border:1.5px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 10px;text-align:left;font-weight:800;text-transform:uppercase;line-height:1.45">📌 KETENTUAN: MOHON PERIKSA KEMBALI DESAIN, NAMA, UKURAN &amp; JUMLAH SEBELUM KONFIRMASI. ${PESAN_KUNCI.toUpperCase()}</p>
             <p style="font-size:12px;color:rgba(3,69,67,.6)">Terima kasih telah mempercayakan pesanan Anda kepada <strong>Harmoni</strong></p>
             <p style="font-size:9px;color:rgba(3,69,67,.35);margin-top:6px">Makassar, Sulawesi Selatan</p>
           </div>
@@ -3238,7 +3238,7 @@
     const kalimat = { 'in-progress': 'sedang kami kerjakan 🧵', 'quality-check': 'sedang dalam pengecekan kualitas (QC) 🔍', done: 'sudah SELESAI dan siap diambil/dikirim ✅', delivered: 'sudah dikirim/diserahkan 📦' }[status] || STATUS_LABEL[status]
     const sisa = (order.totalPrice || 0) - (order.depositPaid || 0)
     const pesan = [`Halo Kak ${order.customerName || ''} 👋`, ``, `Pesanan *${order.orderNumber}* ${kalimat}.`,
-      status === 'in-progress' ? `\n📌 Pesanan sudah masuk produksi, jadi desain, nama, ukuran & jumlah tidak dapat diubah lagi (sesuai kesepakatan awal).` : '',
+      status === 'in-progress' ? `\n📌 *PESANAN SUDAH MASUK PRODUKSI — DESAIN, NAMA, UKURAN & JUMLAH TIDAK DAPAT DIUBAH LAGI (SESUAI KESEPAKATAN AWAL).*` : '',
       status === 'done' && sisa > 0 ? `\nSisa pembayaran: *${fmtCurrency(sisa)}*` : '',
       chatUrl ? `\nPantau progres & diskusi: ${chatUrl}` : '', ``, `Terima kasih 🙏 — Harmoni`].filter(x => x !== '').join('\n')
     const no = String(order.customerContact || '').replace(/\D/g, '').replace(/^0/, '62')
@@ -4066,7 +4066,7 @@
       isPaid ? `✅ Status Pembayaran: LUNAS` : `⚠ Mohon segera melunasi sisa pembayaran`, ``,
       chatUrl ? `📱 *Pantau progress & diskusi desain pesanan Anda:*\n${chatUrl}` : '',
       ``,
-      `📌 _Mohon periksa kembali desain, nama, ukuran & jumlah. ${PESAN_KUNCI}_`, ``,
+      `📌 *MOHON PERIKSA KEMBALI DESAIN, NAMA, UKURAN & JUMLAH. ${PESAN_KUNCI.toUpperCase()}*`, ``,
       `Terima kasih telah mempercayakan pesanan Anda kepada *Harmoni* 🙏`,
     ].filter(Boolean).join('\n')
   }

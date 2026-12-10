@@ -247,7 +247,7 @@
         <span style="font-size:12px;font-weight:600;color:#282828;margin-left:auto">Halo, ${orderInfo.customerName} 👋</span>
       </div>
 
-      ${!isConsultation && ['in-progress', 'quality-check'].includes(orderInfo.status) ? `<div style="background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e;font-size:12px;padding:8px 14px;line-height:1.45">🔒 Pesanan Anda <b>sudah masuk produksi</b> — desain, nama, ukuran & jumlah <b>tidak dapat diubah lagi</b> (sesuai kesepakatan awal).</div>` : ''}
+      ${!isConsultation && ['in-progress', 'quality-check'].includes(orderInfo.status) ? `<div style="background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e;font-size:12px;padding:8px 14px;line-height:1.45;font-weight:800;text-transform:uppercase">🔒 PESANAN ANDA SUDAH MASUK PRODUKSI — DESAIN, NAMA, UKURAN &amp; JUMLAH TIDAK DAPAT DIUBAH LAGI (SESUAI KESEPAKATAN AWAL).</div>` : ''}
       <!-- Tabs -->
       <div class="tabs">
         <div class="tab active" id="tabChat" onclick="switchTab('chat')">💬 Chat</div>
