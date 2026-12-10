@@ -118,7 +118,8 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, getActiveDivisions, hasProductionAccess, canSeeOrder, csRangkapDivisi, divisiSaya } from './js/auth.js'
-  import { collection, getDocs, doc, updateDoc, query, where, orderBy, Timestamp, writeBatch, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+  import { collection, getDocs, doc, updateDoc, query, where, orderBy, Timestamp, writeBatch, onSnapshot, deleteField, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus } from './js/perubahan.js?v=20261210a'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
   import { STATUS_LABEL, fmtCurrency, fmtDate } from './js/utils.js'
@@ -376,7 +377,8 @@
     wrap.querySelector('#nsSimpan').onclick = async () => {
       const semua = wrap.querySelector('#nsSemua')?.checked, sasaran = new Set([i, ...(semua ? lainPapan.map(x => x.j) : [])])
       const items = (o.orderItems || []).map((x, j) => sasaran.has(j) ? { ...x, namaCustom: daftar().join('\n') || null } : x)
-      try { await updateDoc(doc(db, 'orders', orderId), { orderItems: items, updatedAt: Timestamp.now() }); o.orderItems = items; wrap.remove(); renderTable() }
+      if (!konfirmasiUbahSaatProduksi(o)) return
+      try { await updateDoc(doc(db, 'orders', orderId), { orderItems: items, updatedAt: Timestamp.now(), ...catatPerubahan(o, orderId, { orderItems: items }, _profile) }); o.orderItems = items; wrap.remove(); renderTable() }
       catch (e) { alert('Gagal menyimpan: ' + e.message) }
     }
   }
@@ -455,6 +457,9 @@
       return `<tr id="row-${o.id}" class="${dl !== 'sudah' ? 'row-belum' : ''}">
         <td>
           <a class="order-num" href="order.html?id=${encodeURIComponent(o.id)}" target="_blank" style="text-decoration:none;color:var(--green)" title="Buka detail order">${o.orderNumber || '—'} ↗</a>
+          ${o.perubahanBelumDicek?.teks?.length ? `<div style="margin-top:4px;background:#fef2f2;border:1.5px solid #dc2626;border-radius:7px;padding:4px 6px;font-size:11px;color:#b91c1c;max-width:260px;white-space:normal">
+            <b>⚠️ DIUBAH saat produksi</b> (${esc(o.perubahanBelumDicek.oleh || '')})<br>${o.perubahanBelumDicek.teks.slice(-3).map(t => esc(t)).join('<br>')}
+            <div><button onclick="perubahanDicek('${o.id}')" style="margin-top:3px;font-size:11px;font-weight:700;border:none;background:#b91c1c;color:#fff;border-radius:6px;padding:3px 8px;cursor:pointer">✓ Sudah dicek</button></div></div>` : ''}
           <div style="font-size:10px;color:rgba(3,69,67,.3);margin-top:2px">${o.lokasiNama || 'Pusat'}</div>
           ${o.marketplace ? `<div style="font-size:10px;font-weight:800;color:#7c3aed;background:#f5f3ff;border-radius:4px;padding:1px 6px;margin-top:3px;display:inline-block" title="No. pesanan ${esc(o.noPesananMarketplace || '')}">🛒 ${esc(o.marketplace)}</div>` : ''}
         </td>
@@ -587,6 +592,12 @@
     btn.textContent = expanded ? 'Lihat semua' : 'Sembunyikan'
   }
 
+  window.perubahanDicek = async function(orderId) {
+    if (!confirm('Perubahan sudah dicek dan produksi sudah menyesuaikan?')) return
+    try { await updateDoc(doc(db, 'orders', orderId), { perubahanBelumDicek: deleteField(), perubahanProduksi: arrayUnion({ at: new Date().toISOString(), oleh: _profile?.name || '', teks: ['✓ Sudah dicek produksi'] }), updatedAt: Timestamp.now() })
+      const o = allOrders.find(x => x.id === orderId); if (o) delete o.perubahanBelumDicek; applyFilter() }
+    catch (e) { alert('Gagal: ' + e.message) }
+  }
   window.updateStatus = async function(orderId, newStatus, rowIdx) {
     const dot = document.getElementById('savingDot')
     dot.style.display = 'inline-block'
@@ -602,6 +613,7 @@
         ...(['done', 'delivered'].includes(newStatus) && !o0?.selesaiAt ? { selesaiAt: now } : {}),
       })
       const o = allOrders.find(x => x.id === orderId)
+      if (o0) notifStatus(o0, orderId, newStatus, _profile, STATUS_OPTIONS.find(x => x.value === newStatus)?.label)
       if (o) o.status = newStatus
       // Halaman customer membaca status dari public_order_info
       if (o?.chatToken) updateDoc(doc(db, 'public_order_info', o.chatToken), { status: newStatus }).catch(() => {})

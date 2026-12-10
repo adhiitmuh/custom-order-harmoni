@@ -84,6 +84,7 @@
 <script type="module">
   import { db, storage, auth } from './js/config.js'
   import { requireAuth, getProfile, dataAuthReady, hasProductionAccess, divisiSaya, canSeeOrder } from './js/auth.js'
+  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus, sudahProduksi } from './js/perubahan.js?v=20261210a'
   import { doc, getDoc, updateDoc, addDoc, collection, query, orderBy, where, getDocs, Timestamp, deleteDoc, setDoc, onSnapshot, arrayUnion, arrayRemove, deleteField, increment, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { compressImage } from './js/image.js'
   import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -336,6 +337,15 @@
       <div style="display:grid;grid-template-columns:1fr 300px;gap:20px" class="no-print">
         <!-- Left -->
         <div>
+          <!-- Perubahan setelah produksi mulai: wajib dicek produksi -->
+          ${order.perubahanBelumDicek?.teks?.length ? `<div class="card" style="margin-bottom:16px;border:2px solid #dc2626;background:#fef2f2">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
+              <div><div style="font-size:14px;font-weight:800;color:#b91c1c">⚠️ ORDER DIUBAH SAAT SUDAH DIPRODUKSI</div>
+                <div style="font-size:11px;color:#991b1b;margin-top:2px">oleh ${esc(order.perubahanBelumDicek.oleh || '')}${order.perubahanBelumDicek.at?.toDate ? ' · ' + order.perubahanBelumDicek.at.toDate().toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''} — produksi cek ulang sebelum lanjut</div></div>
+              ${(profile.role === 'owner' || hasProductionAccess(profile, order.division) || isDivisiOwner) ? `<button class="btn btn-sm" style="background:#b91c1c;color:#fff" onclick="tandaiPerubahanDicek()">✓ Sudah dicek produksi</button>` : ''}
+            </div>
+            <ul style="margin:8px 0 0 18px;font-size:13px;color:#7f1d1d">${order.perubahanBelumDicek.teks.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+          </div>` : ''}
           <!-- Order info -->
           <div class="card" style="margin-bottom:16px">
             <h2 style="font-size:14px;font-weight:700;margin-bottom:14px">Detail Order</h2>
@@ -1512,6 +1522,7 @@
         catch (e) { alert(e.message); return }
       }
       const batchEdit = writeBatch(db)
+      Object.assign(editUpdates, catatPerubahan(order, orderId, editUpdates, profile))
       batchEdit.update(doc(db,'orders',orderId), editUpdates)
       if (dpBaru !== lamaDp) {
         const k = dpBaru < lamaDp ? await pilihKoreksi(lamaDp - dpBaru) : null
@@ -1864,6 +1875,7 @@
         ...(statusBaru === 'done' && !order.selesaiAt ? { selesaiAt: now } : {}),
         updatedAt: now,
       })
+      notifStatus(order, orderId, statusBaru, profile, STATUS_LABEL[statusBaru])
       if (statusBaru !== order.status && ['in-progress', 'quality-check', 'done', 'delivered'].includes(statusBaru)) await autoAmbilStokYH('mulai dikerjakan')
       // Kirim progress ke chat customer + update public info
       if (order.chatToken) {
@@ -1948,6 +1960,7 @@
       await updateDoc(doc(db,'orders',orderId), {
         designFiles: arrayUnion(...urls),
         updatedAt: Timestamp.now(),
+        ...catatPerubahan(order, orderId, { _desainBaru: urls.length }, getProfile()),
       })
       input.value = ''
       await loadOrder(getProfile())
@@ -2347,8 +2360,9 @@
       return { ...item, qty, subtotal }
     })
     const totalPrice = items.reduce((s, item) => s + (item.subtotal||0), 0)
+    if (!konfirmasiUbahSaatProduksi(order)) return
     try {
-      await updateDoc(doc(db, 'orders', orderId), { orderItems: items, totalPrice, updatedAt: Timestamp.now(), ...(order.marketplace ? { depositPaid: totalPrice } : {}) })
+      await updateDoc(doc(db, 'orders', orderId), { orderItems: items, totalPrice, updatedAt: Timestamp.now(), ...(order.marketplace ? { depositPaid: totalPrice } : {}), ...catatPerubahan(order, orderId, { orderItems: items }, getProfile()) })
       order.orderItems = items
       order.totalPrice = totalPrice
       document.getElementById(`qval-${i}`).textContent = qty
@@ -3036,7 +3050,8 @@
       const disetujuiLain = (order.itemDisetujui || []).filter(y => y.kunci !== kBaru && y.kunci !== kLama)
       const disetujui = !penyetuju ? disetujuiLain : [...disetujuiLain, { kunci: kBaru, name: baru.name, varian: baru.varian, harga: hargaBaru, oleh: p.name, olehUid: p.id, at: new Date().toISOString() }]
       try {
-        await updateDoc(doc(db, 'orders', orderId), { orderItems: items, totalPrice, itemDisetujui: disetujui, ...(order.marketplace ? { depositPaid: totalPrice } : {}),
+        if (!konfirmasiUbahSaatProduksi(order)) return
+        await updateDoc(doc(db, 'orders', orderId), { orderItems: items, totalPrice, itemDisetujui: disetujui, ...(order.marketplace ? { depositPaid: totalPrice } : {}), ...catatPerubahan(order, orderId, { orderItems: items }, p),
           ...cekHarga, itemDitolak: (order.itemDitolak || []).filter(y => y.kunci !== kLama),
           itemDiganti: arrayUnion({ dari: nmIt, ke: `${baru.name}${baru.varian ? ' – ' + baru.varian : ''}`, hargaDari: Number(it.pricePerUnit ?? it.price ?? 0), hargaKe: hargaBaru, oleh: p.name, olehUid: p.id, at: new Date().toISOString() }),
           updatedAt: Timestamp.now() })
@@ -3117,7 +3132,8 @@
       if (!daftar().length) { const el = wrap.querySelector('#npInfo'); el.style.color = '#b91c1c'; el.textContent = 'Daftar nama tidak boleh kosong — papan nama wajib ada namanya supaya masuk Papan Nama Sheet.'; return }
       const semua = wrap.querySelector('#npSemua')?.checked, sasaran = new Set([i, ...(semua ? lainPapan.map(x => x.j) : [])])
       const items = (order.orderItems || []).map((x, j) => sasaran.has(j) ? { ...x, namaCustom: daftar().join('\n') || null } : x)
-      try { await updateDoc(doc(db, 'orders', orderId), { orderItems: items, updatedAt: Timestamp.now() }); wrap.remove(); await loadOrder(getProfile()) }
+      if (!konfirmasiUbahSaatProduksi(order)) return
+      try { await updateDoc(doc(db, 'orders', orderId), { orderItems: items, updatedAt: Timestamp.now(), ...catatPerubahan(order, orderId, { orderItems: items }, getProfile()) }); wrap.remove(); await loadOrder(getProfile()) }
       catch (e) { alert('Gagal menyimpan: ' + e.message) }
     }
   }
@@ -3162,12 +3178,21 @@
     } catch(e) { alert('Gagal menolak harga: ' + e.message) }
   }
 
+  window.tandaiPerubahanDicek = async function() {
+    if (!confirm('Perubahan sudah dicek dan produksi sudah menyesuaikan?')) return
+    const p = getProfile()
+    try {
+      await updateDoc(doc(db, 'orders', orderId), { perubahanBelumDicek: deleteField(), perubahanProduksi: arrayUnion({ at: new Date().toISOString(), oleh: p.name, teks: ['✓ Sudah dicek produksi'] }), updatedAt: Timestamp.now() })
+      await loadOrder(p)
+    } catch (e) { alert('Gagal: ' + e.message) }
+  }
   window.changeStatus = async function(status) {
     try {
       const now = Timestamp.now()
       const profile = getProfile()
       await updateDoc(doc(db,'orders',orderId), { status, updatedAt: now, statusChangedBy: profile.name, statusChangedAt: now,
         ...(['done', 'delivered'].includes(status) && !order.selesaiAt ? { selesaiAt: now } : {}) })
+      notifStatus(order, orderId, status, profile, STATUS_LABEL[status])
       if (order.chatToken) {
         updateDoc(doc(db,'public_order_info',order.chatToken), { status }).catch(() => {})
       }

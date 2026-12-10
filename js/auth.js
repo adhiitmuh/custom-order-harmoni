@@ -720,9 +720,11 @@ function initNotifications(profile) {
               ? `<span style="font-size:10px;font-weight:700;background:#fee2e2;color:#991b1b;padding:1px 5px;border-radius:4px;margin-right:4px">🔒 Admin</span>`
               : `<span style="font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;padding:1px 5px;border-radius:4px;margin-right:4px">💰 Promo</span>`)
           : ''
+        const tipeBadge = n.type === 'perubahan_item' ? `<span style="font-size:10px;font-weight:700;background:#fee2e2;color:#b91c1c;padding:1px 5px;border-radius:4px;margin-right:4px">⚠️ Diubah</span>`
+          : n.type === 'status' ? `<span style="font-size:10px;font-weight:700;background:#dcfce7;color:#166534;padding:1px 5px;border-radius:4px;margin-right:4px">📦 Status</span>` : ''
         const label = isMention
           ? `<span style="font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;padding:1px 5px;border-radius:4px;margin-right:4px">@mention</span>${n.orderNumber || ''}`
-          : `${approvalBadge}${n.orderNumber || '—'}`
+          : `${approvalBadge}${tipeBadge}${n.orderNumber || '—'}`
         const countBadge = (!isMention && !isApproval && n._unreadCount > 0)
           ? `<span style="background:#ef4444;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;margin-left:4px">${n._unreadCount} baru</span>`
           : ''

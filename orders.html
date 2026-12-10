@@ -375,7 +375,7 @@
             <div style="width:44px;height:44px;border-radius:12px;background:var(--beige-soft);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">${meta.icon||'📦'}</div>
             <div style="flex:1;min-width:0">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px">
-                <span class="mono" style="font-size:10px;color:rgba(3,69,67,.4)">${o.orderNumber||''}</span>
+                <span class="mono" style="font-size:10px;color:rgba(3,69,67,.4)">${o.orderNumber||''}</span>${o.perubahanBelumDicek?.teks?.length ? ' <span title="Order diubah saat sudah diproduksi — belum dicek produksi" style="font-size:10px;font-weight:700;color:#fff;background:#dc2626;border-radius:999px;padding:1px 6px">⚠️ diubah</span>' : ''}
                 <span class="badge ${STATUS_CLASS[o.status]}">${STATUS_LABEL[o.status]}</span>
                 ${o.unreadCustomerChat > 0 ? `<span style="background:#ef4444;color:white;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px">💬 ${o.unreadCustomerChat}</span>` : ''}
                 ${o.unreadSupplierChat > 0 ? `<span style="background:#d97706;color:white;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px">📦 ${o.unreadSupplierChat}</span>` : ''}
