@@ -106,9 +106,10 @@
             <th style="width:70px;text-align:center">PROG</th>
             <th style="width:160px">STATUS</th>
             <th style="width:130px">DOWNLOAD</th>
+            <th style="width:190px">PERUBAHAN</th>
           </tr>
         </thead>
-        <tbody id="sheetBody"><tr><td colspan="10" style="text-align:center;padding:32px;color:rgba(3,69,67,.35)">Pilih divisi di atas</td></tr></tbody>
+        <tbody id="sheetBody"><tr><td colspan="11" style="text-align:center;padding:32px;color:rgba(3,69,67,.35)">Pilih divisi di atas</td></tr></tbody>
       </table>
     </div>
     <div id="sheetCount" style="font-size:12px;color:rgba(3,69,67,.4);margin-top:8px;text-align:right"></div>
@@ -170,17 +171,24 @@
   }
   const jenisOrder = o => ['bordir', 'us', 'kl', 'lain'].filter(j => itemsJenis(o, j).length)
 
-  // Sidik isi yang relevan untuk produksi — beda sidik = order diubah setelah didownload
+  // Sidik isi yang relevan untuk produksi — beda sidik = order diubah setelah didownload.
+  // v2: hanya nama/varian/jumlah/daftar nama/ukuran item + rincian ukuran, catatan, deadline, file desain;
+  // kunci diurutkan supaya urutan penyimpanan data (HP vs server) tidak membuat "berubah" palsu,
+  // dan perubahan harga/modal tidak dianggap perubahan produksi.
+  const urutKunci = v => Array.isArray(v) ? v.map(urutKunci) : v && typeof v === 'object' && !(v.toDate) ? Object.keys(v).sort().reduce((x, k) => (x[k] = urutKunci(v[k]), x), {}) : v
+  const hashTeks = isi => { let h = 0; for (let i = 0; i < isi.length; i++) h = (h * 31 + isi.charCodeAt(i)) | 0; return String(h) }
   function sidikOrder(o, jenis) {
-    const isi = JSON.stringify([itemsJenis(o, jenis), o.sizeBreakdown || {}, o.notes || '', o.dueDate || '', o.designFiles || []])
-    let h = 0
-    for (let i = 0; i < isi.length; i++) h = (h * 31 + isi.charCodeAt(i)) | 0
-    return String(h)
+    const items = itemsJenis(o, jenis).map(it => ({ n: String(it.name || '').trim(), v: String(it.varian || '').trim(), q: Number(it.qty) || 0, nc: String(it.namaCustom || '').trim(), u: it.ukuran || '' }))
+    return 'v2:' + hashTeks(JSON.stringify(urutKunci([items, o.sizeBreakdown || {}, String(o.notes || '').trim(), o.dueDate || '', o.designFiles || []])))
   }
+  // Sidik lama (sebelum v2) — dicoba dua cara supaya download lama tidak salah tampil "berubah"
+  const sidikLama = (o, jenis, urut) => { const d = [itemsJenis(o, jenis), o.sizeBreakdown || {}, o.notes || '', o.dueDate || '', o.designFiles || []]; return hashTeks(JSON.stringify(urut ? urutKunci(d) : d)) }
   function statusDownload(o, jenis) {
     const dl = o.sheetDl?.[jenis]
     if (!dl?.at) return 'belum'
-    return dl.sig && dl.sig !== sidikOrder(o, jenis) ? 'berubah' : 'sudah'
+    if (!dl.sig) return 'sudah'
+    if (String(dl.sig).startsWith('v2:')) return dl.sig === sidikOrder(o, jenis) ? 'sudah' : 'berubah'
+    return dl.sig === sidikLama(o, jenis, false) || dl.sig === sidikLama(o, jenis, true) ? 'sudah' : 'berubah'
   }
   // Status gabungan satu order (yang terburuk dari semua jenisnya)
   function statusOrder(o) {
@@ -239,7 +247,7 @@
     activeComposite = COMPOSITE_TABS[divKey] || null
     document.querySelectorAll('.sheet-tab').forEach(b => b.classList.remove('active'))
     btnEl?.classList.add('active')
-    document.getElementById('sheetBody').innerHTML = '<tr><td colspan="10" style="text-align:center;padding:28px;color:rgba(3,69,67,.35)">Memuat…</td></tr>'
+    document.getElementById('sheetBody').innerHTML = '<tr><td colspan="11" style="text-align:center;padding:28px;color:rgba(3,69,67,.35)">Memuat…</td></tr>'
 
     // Real-time: status yang diubah di halaman order / dashboard langsung terlihat di sheet (dan sebaliknya)
     _lepas.forEach(f => { try { f() } catch {} }); _lepas = []
@@ -271,7 +279,7 @@
       if (!bolehDiv(div)) { snaps[idx] = []; return }
       _lepas.push(onSnapshot(query(collection(db, 'orders'), where('division', '==', div)),
         sn => { snaps[idx] = sn.docs; gabung() },
-        e => { document.getElementById('sheetBody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:28px;color:#dc2626">Gagal memuat: ${e.message}</td></tr>` }))
+        e => { document.getElementById('sheetBody').innerHTML = `<tr><td colspan="11" style="text-align:center;padding:28px;color:#dc2626">Gagal memuat: ${e.message}</td></tr>` }))
     })
     gabung()
   }
@@ -399,7 +407,7 @@
       : ''
 
     if (!filteredOrders.length) {
-      tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:rgba(3,69,67,.35)">
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:32px;color:rgba(3,69,67,.35)">
         ${allOrders.length ? 'Tidak ada order sesuai filter' : 'Tidak ada order aktif untuk divisi ini 🎉'}
       </td></tr>`
       return
@@ -450,16 +458,20 @@
         const lbl = JENIS_LABEL[j]
         return st === 'belum'
           ? `<div><span class="dl-badge dl-belum">${lbl} ⬇ Belum</span></div>`
-          : `<div><span class="dl-badge ${st === 'berubah' ? 'dl-berubah' : 'dl-sudah'}">${lbl} ${st === 'berubah' ? '⚠ Berubah' : '✓ Sudah'}</span>
+          : `<div><span class="dl-badge dl-sudah">${lbl} ✓ Sudah</span>
              <div class="dl-oleh">${esc(info.by)} · ${fmtWaktu(info.at)}${(info.count || 0) > 1 ? ` · ${info.count}x` : ''}</div></div>`
       }).join('') || '<span style="color:rgba(3,69,67,.25);font-size:12px">—</span>'
+      // Kolom Perubahan: diubah setelah didownload (perlu download ulang) + perubahan saat produksi (perlu dicek)
+      const berubahDl = jenisOrder(o).filter(j => statusDownload(o, j) === 'berubah')
+      const ubahCell = (berubahDl.length ? `<div style="margin-bottom:4px">${berubahDl.map(j => `<span class="dl-badge dl-berubah">${JENIS_LABEL[j]} ⚠ diubah setelah didownload</span>`).join(' ')}<div class="dl-oleh">download ulang ${berubahDl.map(j => JENIS_LABEL[j]).join(' & ')}</div></div>` : '')
+        + (o.perubahanBelumDicek?.teks?.length ? `<div style="background:#fef2f2;border:1.5px solid #dc2626;border-radius:7px;padding:4px 6px;font-size:11px;color:#b91c1c;white-space:normal">
+            <b>⚠️ DIUBAH saat produksi</b> (${esc(o.perubahanBelumDicek.oleh || '')})<br>${o.perubahanBelumDicek.teks.slice(-3).map(t => esc(t)).join('<br>')}
+            <div><button onclick="perubahanDicek('${o.id}')" style="margin-top:3px;font-size:11px;font-weight:700;border:none;background:#b91c1c;color:#fff;border-radius:6px;padding:3px 8px;cursor:pointer">✓ Sudah dicek</button></div></div>` : '')
+        || '<span style="color:rgba(3,69,67,.25);font-size:12px">—</span>'
 
       return `<tr id="row-${o.id}" class="${dl !== 'sudah' ? 'row-belum' : ''}">
         <td>
           <a class="order-num" href="order.html?id=${encodeURIComponent(o.id)}" target="_blank" style="text-decoration:none;color:var(--green)" title="Buka detail order">${o.orderNumber || '—'} ↗</a>
-          ${o.perubahanBelumDicek?.teks?.length ? `<div style="margin-top:4px;background:#fef2f2;border:1.5px solid #dc2626;border-radius:7px;padding:4px 6px;font-size:11px;color:#b91c1c;max-width:260px;white-space:normal">
-            <b>⚠️ DIUBAH saat produksi</b> (${esc(o.perubahanBelumDicek.oleh || '')})<br>${o.perubahanBelumDicek.teks.slice(-3).map(t => esc(t)).join('<br>')}
-            <div><button onclick="perubahanDicek('${o.id}')" style="margin-top:3px;font-size:11px;font-weight:700;border:none;background:#b91c1c;color:#fff;border-radius:6px;padding:3px 8px;cursor:pointer">✓ Sudah dicek</button></div></div>` : ''}
           <div style="font-size:10px;color:rgba(3,69,67,.3);margin-top:2px">${o.lokasiNama || 'Pusat'}</div>
           ${o.marketplace ? `<div style="font-size:10px;font-weight:800;color:#7c3aed;background:#f5f3ff;border-radius:4px;padding:1px 6px;margin-top:3px;display:inline-block" title="No. pesanan ${esc(o.noPesananMarketplace || '')}">🛒 ${esc(o.marketplace)}</div>` : ''}
         </td>
@@ -502,6 +514,7 @@
             : `<select class="status-select" onchange="updateStatus('${o.id}', this.value, ${rowIdx})">${statusOpts}</select>`}
         </td>
         <td>${dlCell}</td>
+        <td>${ubahCell}</td>
       </tr>`
     }).join('')
   }
