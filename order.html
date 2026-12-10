@@ -728,6 +728,15 @@
                   <span>Biaya kain: <b>Rp ${(y.biayaKain||0).toLocaleString('id-ID')}</b></span><span>Upah gunting: <b>Rp ${(y.upahGunting||0).toLocaleString('id-ID')}</b></span><span>Upah jahit: <b>Rp ${(y.upahJahit||0).toLocaleString('id-ID')}</b></span>
                   ${y.biayaBahan ? `<span title="Aktual dari Bahan Keluar + standar per pcs (Dashboard Modal) untuk bahan yang tidak dicatat">Bahan pendukung: <b>Rp ${(y.biayaBahan||0).toLocaleString('id-ID')}</b> <span style="font-size:10px">(aktual ${(y.biayaBahanAktual||0).toLocaleString('id-ID')} + standar ${(y.biayaBahanStandar||0).toLocaleString('id-ID')})</span></span>` : ''}
                   <span>Total produksi: <b>Rp ${((y.biayaKain||0)+(y.biayaBahan||0)+(y.upahGunting||0)+(y.upahJahit||0)).toLocaleString('id-ID')}</b></span>
+                  ${(() => { const prod = (y.biayaKain||0)+(y.biayaBahan||0)+(y.upahGunting||0)+(y.upahJahit||0)
+                    const lain = (order.biayaLain || []).reduce((t, b) => t + (Number(b.jumlah) || 0), 0), komp = (order.komplain || []).reduce((t, k) => t + (Number(k.biaya) || 0), 0)
+                    const modal = prod + lain + komp, jual = Number(order.totalPrice) || 0, laba = jual - modal
+                    return `<span style="flex-basis:100%;height:0"></span>
+                    ${!y.biayaBahan ? `<span style="color:#b45309;flex-basis:100%">⚠ Bahan pendukung (kancing, benang, label…) belum terhitung — isi standar per pcs di YH → Dashboard Modal atau catat Bahan Keluar</span>` : ''}
+                    <span>Biaya lain: <b>Rp ${lain.toLocaleString('id-ID')}</b></span>${komp ? `<span>Komplain/retur: <b>Rp ${komp.toLocaleString('id-ID')}</b></span>` : ''}
+                    <span>Total modal: <b>Rp ${modal.toLocaleString('id-ID')}</b></span>
+                    <span>Harga jual: <b>Rp ${jual.toLocaleString('id-ID')}</b></span>
+                    <span style="color:${laba >= 0 ? '#047857' : '#b91c1c'}">Perkiraan laba: <b>Rp ${laba.toLocaleString('id-ID')}</b>${jual ? ` (${Math.round(laba / jual * 100)}%)` : ''}</span>` })()}
                   ${(y.kainTanpaHarga||[]).length ? `<span style="color:#b45309">⚠ Harga kain ${esc((y.kainTanpaHarga||[]).join(', '))} belum diisi di Kain Masuk</span>` : ''}</div>` : ''}
                 </div>` })() : ''}
             <div id="progressForm" style="display:none;background:var(--beige-soft);border-radius:10px;padding:14px;margin-bottom:14px;border:1px solid rgba(3,69,67,.08)">
