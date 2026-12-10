@@ -118,7 +118,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, getActiveDivisions, hasProductionAccess, canSeeOrder, csRangkapDivisi, divisiSaya } from './js/auth.js'
-  import { collection, getDocs, doc, updateDoc, query, where, orderBy, Timestamp, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+  import { collection, getDocs, doc, updateDoc, query, where, orderBy, Timestamp, writeBatch, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
   import { STATUS_LABEL, fmtCurrency, fmtDate } from './js/utils.js'
@@ -240,46 +240,42 @@
     btnEl?.classList.add('active')
     document.getElementById('sheetBody').innerHTML = '<tr><td colspan="10" style="text-align:center;padding:28px;color:rgba(3,69,67,.35)">Memuat…</td></tr>'
 
-    try {
-      if (activeComposite) {
-        // Pemilik Divisi hanya boleh membaca order divisinya sendiri (dikunci di Firestore Rules)
-        const bolehDiv = d => _profile?.role !== 'divisi' || divisiSaya(_profile).includes(d)
-        const snaps = await Promise.all(activeComposite.map(({ queryDiv }) =>
-          bolehDiv(queryDiv) ? getDocs(query(collection(db, 'orders'), where('division', '==', queryDiv))) : Promise.resolve({ docs: [] })
-        ))
-        const seen = new Set()
-        allOrders = []
-        snaps.forEach((snap, idx) => {
-          const { keyword } = activeComposite[idx]
-          snap.docs.forEach(d => {
-            if (seen.has(d.id)) return
-            const o = { id: d.id, ...d.data() }
-            if (DONE_STATUSES.includes(o.status)) return
-            if (keyword) {
-              const kw = keyword.toLowerCase()
-              if (!(o.orderItems || []).some(it => (it.name || '').toLowerCase().includes(kw))) return
-            }
-            seen.add(d.id)
-            allOrders.push(o)
-          })
-        })
-      } else {
-        const snap = (_profile?.role !== 'divisi' || divisiSaya(_profile).includes(divKey))
-          ? await getDocs(query(collection(db, 'orders'), where('division', '==', divKey)))
-          : { docs: [] }
-        allOrders = snap.docs
-          .map(d => ({ id: d.id, ...d.data() }))
-          .filter(o => !DONE_STATUSES.includes(o.status))
-      }
+    // Real-time: status yang diubah di halaman order / dashboard langsung terlihat di sheet (dan sebaliknya)
+    _lepas.forEach(f => { try { f() } catch {} }); _lepas = []
+    const bolehDiv = d => _profile?.role !== 'divisi' || divisiSaya(_profile).includes(d)
+    const sumber = activeComposite ? activeComposite.map(({ queryDiv, keyword }) => ({ div: queryDiv, keyword }))
+      : [{ div: divKey, keyword: null }]
+    const snaps = new Array(sumber.length).fill(null)
+    const tabSaatIni = divKey
+    let pertama = true
+    const gabung = () => {
+      if (activeDiv !== tabSaatIni || snaps.some(x => x === null)) return
+      const seen = new Set(); allOrders = []
+      snaps.forEach((docs, idx) => { const { keyword } = sumber[idx]
+        docs.forEach(d => {
+          if (seen.has(d.id)) return
+          const o = { id: d.id, ...d.data() }
+          if (DONE_STATUSES.includes(o.status)) return
+          if (keyword) { const kw = keyword.toLowerCase(); if (!(o.orderItems || []).some(it => (it.name || '').toLowerCase().includes(kw))) return }
+          seen.add(d.id); allOrders.push(o)
+        }) })
       // Filter per-role — CS cabang/titik hanya lihat lokasinya
       allOrders = allOrders.filter(o => canSeeOrder(o, _profile))
       // Sort by dueDate ascending in JS (avoids composite Firestore index requirement)
       allOrders.sort((a, b) => (a.dueDate || '') < (b.dueDate || '') ? -1 : 1)
-    } catch(e) {
-      document.getElementById('sheetBody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:28px;color:#dc2626">Gagal memuat: ${e.message}</td></tr>`
-      return
+      if (pertama) { pertama = false; selesaiMuat() }
+      else if (!document.activeElement?.classList?.contains('status-select')) { refreshLokasiFilter(); applyFilter() }   // jangan ganggu dropdown yang sedang dibuka
     }
-
+    sumber.forEach(({ div }, idx) => {
+      if (!bolehDiv(div)) { snaps[idx] = []; return }
+      _lepas.push(onSnapshot(query(collection(db, 'orders'), where('division', '==', div)),
+        sn => { snaps[idx] = sn.docs; gabung() },
+        e => { document.getElementById('sheetBody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:28px;color:#dc2626">Gagal memuat: ${e.message}</td></tr>` }))
+    })
+    gabung()
+  }
+  let _lepas = []
+  function selesaiMuat() {
     refreshLokasiFilter()
     // Restore lokasi filter setelah refreshLokasiFilter rebuild options
     try {
@@ -496,9 +492,9 @@
           <div class="pct-bar"><div class="pct-fill" style="width:${pct}%"></div></div>
         </td>
         <td>
-          <select class="status-select" onchange="updateStatus('${o.id}', this.value, ${rowIdx})">
-            ${statusOpts}
-          </select>
+          ${['pending-approval', 'draft'].includes(o.status)
+            ? `<span style="display:inline-block;font-size:11px;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:7px;padding:4px 8px" title="Status diubah dari halaman order setelah harga disetujui / dibayar">${o.status === 'draft' ? '📝 Draft — belum bayar' : '⏳ Menunggu approval harga'}<br><span style="font-weight:400">belum boleh dikerjakan</span></span>`
+            : `<select class="status-select" onchange="updateStatus('${o.id}', this.value, ${rowIdx})">${statusOpts}</select>`}
         </td>
         <td>${dlCell}</td>
       </tr>`
@@ -595,10 +591,15 @@
     const dot = document.getElementById('savingDot')
     dot.style.display = 'inline-block'
     try {
+      const o0 = allOrders.find(x => x.id === orderId)
+      if (['pending-approval', 'draft'].includes(o0?.status)) { alert('Order ini belum disetujui harganya / masih draft — ubah status dari halaman order.'); applyFilter(); return }
+      const now = Timestamp.now()
       await updateDoc(doc(db, 'orders', orderId), {
         status: newStatus,
-        updatedAt: Timestamp.now(),
+        updatedAt: now,
         lastEditBy: _profile?.name || 'production',
+        statusChangedBy: _profile?.name || 'production', statusChangedAt: now,
+        ...(['done', 'delivered'].includes(newStatus) && !o0?.selesaiAt ? { selesaiAt: now } : {}),
       })
       const o = allOrders.find(x => x.id === orderId)
       if (o) o.status = newStatus
