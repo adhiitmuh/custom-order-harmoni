@@ -133,7 +133,7 @@ export async function simpanDaftarHarga(profile, division, items, mode = 'ganti'
 // Diskon total (total order < jumlah item) ikut dihitung: harga per pcs × (total / jumlah item).
 export const URUTAN_TIER = { normal: 0, promo: 1, admin: 2, blocked: 3 }
 export const LABEL_TIER = { normal: 'Normal', promo: 'Promo (Kepala Cabang)', admin: 'Admin (Owner)', blocked: 'Di bawah batas' }
-const cariKatalog = (items, name, varian) => {
+export const cariKatalog = (items, name, varian) => {
   const cat = (items || []).find(p => kunciNama(p.name) === kunciNama(name))
   if (!cat) return null
   const v = varian && (cat.variants || []).find(x => kunciNama(x.name) === kunciNama(varian))

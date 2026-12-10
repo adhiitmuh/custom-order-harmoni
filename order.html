@@ -94,7 +94,7 @@
   import { daftarPenjahit, pembayaranPenjahit, statusUpahPenjahit, cekUpahKet, totalDariKet } from './js/penjahit.js?v=20261208a'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
-  import { nilaiTierOrder, bolehSetujui, URUTAN_TIER, LABEL_TIER, cariMirip, skorMirip, simpanDaftarHarga, kunciNama } from './js/hargaList.js?v=20261110a'
+  import { nilaiTierOrder, bolehSetujui, URUTAN_TIER, LABEL_TIER, cariMirip, skorMirip, simpanDaftarHarga, kunciNama, cariKatalog, tierItem } from './js/hargaList.js?v=20261210a'
   import { entriPembayaran, jenisDari, labelMetode, labelRekening, opsiMetode, pisahMetode, banksCustomer, qrisCustomer, bankTerimaCustomer, htmlPegang, aturPegang, nilaiPegang } from './js/pembayaran.js?v=20261116a'
 
   const params = new URLSearchParams(location.search)
@@ -2916,8 +2916,24 @@
     const harga = new Map((order.orderItems || []).map(it => [kunciItemOrder(it), Number(it.pricePerUnit ?? it.price ?? 0)]))
     return (order.itemDisetujui || []).filter(x => harga.has(x.kunci) && harga.get(x.kunci) === x.harga)
   }
+  // Alasan per item kenapa perlu approval: harga di daftar harga vs harga yang diajukan
+  async function isiHargaApproval() {
+    const els = document.querySelectorAll('[data-hrg]'); if (!els.length) return
+    const daftar = await daftarHargaOrder().catch(() => [])
+    const diCabang = !!order.hargaCek?.diCabang
+    els.forEach(el => {
+      const it = (order.orderItems || [])[+el.dataset.hrg]; if (!it) return
+      const k = cariKatalog(daftar, it.name, it.varian), harga = Number(it.pricePerUnit ?? it.price ?? 0)
+      if (!k || k.varianBaru) { el.innerHTML = `<span style="color:#0369a1">Tidak ada di daftar harga${k?.varianBaru ? ' (varian ' + esc(it.varian || '') + ' belum ada)' : ''} — item baru, harga perlu disetujui</span>`; return }
+      const h = k.harga || {}, f = v => v ? fmtCurrency(v) : '—', t = tierItem(harga, h, diCabang)
+      const dasar = t.dasar || 0
+      el.innerHTML = `Daftar harga: Normal <b>${f(h.priceNormal)}</b>${h.priceCabang ? ` · Cabang <b>${f(h.priceCabang)}</b>` : ''} · Promo <b>${f(h.pricePromo)}</b> · Admin <b>${f(h.priceAdmin)}</b>`
+        + (dasar && harga < dasar ? ` → diajukan <b style="color:#b45309">${fmtCurrency(harga)}</b> (di bawah ${diCabang && h.priceCabang ? 'Cabang' : 'Normal'} ${fmtCurrency(dasar - harga)})` : ` → diajukan ${fmtCurrency(harga)} <span style="color:#15803d">(sesuai/ di atas Normal)</span>`)
+    })
+  }
   function daftarItemApproval(profile) {
     const items = order.orderItems || []; if (!items.length) return ''
+    setTimeout(isiHargaApproval, 0)
     const tolak = new Map(itemDitolakAktif().map(x => [x.kunci, x]))
     const setuju = new Map(itemDisetujuiAktif().map(x => [x.kunci, x]))
     const bisa = bolehSetujui(profile, order.priceApprovalTier, order.division)
@@ -2930,6 +2946,7 @@
         const harga = Number(it.pricePerUnit ?? it.price ?? 0)
         return `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 0;font-size:12px;${t ? 'color:#b91c1c' : ok ? 'color:#15803d' : ''}">
           <span style="flex:1;min-width:160px">${t ? '✕ ' : ok ? '✓ ' : ''}<b>${esc(nm)}</b> · ${it.qty} × ${fmtCurrency(harga)}${isBaru ? ' <span style="font-size:10px;background:#e0f2fe;color:#0369a1;border-radius:4px;padding:0 5px">🆕 baru</span>' : ''}
+            <div data-hrg="${i}" style="font-size:11px;color:rgba(3,69,67,.6)"></div>
             ${it.alasanBeda ? `<div style="font-size:11px;color:#b45309">≈ mirip <b>${esc(it.miripDengan || '')}</b> — kata CS bedanya: <i>${esc(it.alasanBeda)}</i></div>` : ''}
             ${t ? `<div style="font-size:11px">Ditolak ${esc(t.oleh || '')}: ${esc(t.alasan || '')}</div>` : ok ? `<div style="font-size:11px">Disetujui ${esc(ok.oleh || '')}</div>` : ''}</span>
           ${bisa ? (t || ok ? `<button class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:11px" onclick="${t ? 'batalTolakItem' : 'batalSetujuiItem'}(${i})">↩ Batal</button>`
