@@ -84,7 +84,7 @@
 <script type="module">
   import { db, storage, auth } from './js/config.js'
   import { requireAuth, getProfile, dataAuthReady, hasProductionAccess, divisiSaya, canSeeOrder } from './js/auth.js'
-  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus, sudahProduksi, PESAN_KUNCI } from './js/perubahan.js?v=20261210b'
+  import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus, sudahProduksi, PESAN_KUNCI } from './js/perubahan.js?v=20261210c'
   import { doc, getDoc, updateDoc, addDoc, collection, query, orderBy, where, getDocs, Timestamp, deleteDoc, setDoc, onSnapshot, arrayUnion, arrayRemove, deleteField, increment, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { compressImage } from './js/image.js'
   import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -263,7 +263,9 @@
     const canSubmitModal = profile.role === 'data'
     const canSeeModal    = canEditModal || canSubmitModal
     const canUpdateProgress = canEdit || hasProductionAccess(profile, order.division) || isDivisiOwner
-    const canSeeInternalChat = (profile.role !== 'production' && profile.role !== 'divisi') || isDivisiOwner
+    // Tim produksi divisi order ini ikut chat internal (koordinasi dengan CS)
+    const canSeeInternalChat = (profile.role !== 'production' && profile.role !== 'divisi') || isDivisiOwner || hasProductionAccess(profile, order.division)
+    const isProduksiOrder = hasProductionAccess(profile, order.division)
     const sisa = (order.totalPrice||0) - (order.depositPaid||0)
     const pStatus = paymentStatus(order.totalPrice, order.depositPaid)
     const isPaid = sisa <= 0 && (order.totalPrice||0) > 0
@@ -930,8 +932,8 @@
 
           ${kartuBiayaKomplain()}
 
-          <!-- Status -->
-          ${canEdit ? `
+          <!-- Status (Produksi: hanya Sedang Dikerjakan / QC / Selesai) -->
+          ${canEdit || isProduksiOrder ? `
           <div class="card" style="margin-bottom:14px">
             <h2 style="font-size:14px;font-weight:700;margin-bottom:12px">Ubah Status</h2>
             ${['pending', 'rejected'].includes(order.priceApprovalStatus) ? `<div style="font-size:12px;color:#b45309;background:#fffbeb;border-radius:8px;padding:8px 10px;margin-bottom:8px">Harga ${order.priceApprovalStatus === 'rejected' ? 'ditolak' : 'belum disetujui'} — order belum bisa masuk produksi.</div>` : ''}
@@ -942,7 +944,8 @@
               ['done','✅ Selesai'],
               ['delivered','📦 Sudah Dikirim'],
               ['cancelled','❌ Dibatalkan'],
-            ].filter(([v]) => !['pending', 'rejected'].includes(order.priceApprovalStatus) || ['pending', 'cancelled'].includes(v) || v === order.status).map(([v,l]) => `
+            ].filter(([v]) => !isProduksiOrder || canEdit || ['in-progress', 'quality-check', 'done'].includes(v) || v === order.status)
+             .filter(([v]) => !['pending', 'rejected'].includes(order.priceApprovalStatus) || ['pending', 'cancelled'].includes(v) || v === order.status).map(([v,l]) => `
               <button onclick="changeStatus('${v}')" class="sidebar-link" style="${order.status===v?'background:rgba(3,69,67,.08);color:var(--green);font-weight:700;opacity:1':'color:var(--black);opacity:.65'};width:100%;border-radius:8px;padding:8px 10px;margin-bottom:4px;font-size:12.5px">
                 ${l}
               </button>`).join('')}
@@ -3228,7 +3231,7 @@
       if (['in-progress', 'quality-check', 'done', 'delivered'].includes(status)) await autoAmbilStokYH('mulai dikerjakan')
       await loadOrder(getProfile())
       // Tidak ada WA otomatis: tawarkan tombol kabari customer lewat WA (dikirim manual oleh CS)
-      if (['in-progress','quality-check','done','delivered'].includes(status) && order.customerContact && !order.marketplace) tawarkanKabariWa(status)
+      if (['in-progress','quality-check','done','delivered'].includes(status) && order.customerContact && !order.marketplace && ['owner', 'cs', 'manager'].includes(profile.role)) tawarkanKabariWa(status)
     } catch(e) { alert('Gagal mengubah status: ' + e.message) }
   }
 

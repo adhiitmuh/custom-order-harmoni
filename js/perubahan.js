@@ -46,7 +46,7 @@ export function bedaOrder(lama, baru) {
 
 // Kolom tambahan untuk updateDoc (digabung ke update yang sama) + kirim notifikasi. Kosong bila produksi belum mulai / tidak ada beda.
 export function catatPerubahan(order, orderId, baru, profile) {
-  if (!sudahProduksi(order)) return {}
+  if (!sudahProduksi(order) || profile?.role === 'production') return {}   // perubahan oleh tim produksi sendiri tidak perlu ditandai ke produksi
   const teks = bedaOrder(order, baru); if (!teks.length) return {}
   const now = Timestamp.now(), oleh = profile?.name || ''
   const sebelum = order.perubahanBelumDicek?.teks || []
@@ -64,7 +64,7 @@ export const PESAN_KUNCI = 'Pesanan yang sudah masuk produksi tidak dapat diubah
 // Setelah produksi mulai, isi pesanan (item, nama, qty, ukuran, varian, catatan, desain) hanya boleh diubah Owner.
 // Deadline & nama pemesan tidak dikunci.
 export function dikunciProduksi(order, profile, baru) {
-  if (!sudahProduksi(order) || profile?.role === 'owner') return false
+  if (!sudahProduksi(order) || profile?.role === 'owner' || profile?.role === 'production') return false
   if (!baru) return true
   return bedaOrder(order, baru).some(t => !/^(Deadline|Nama pemesan)/.test(t))
 }
