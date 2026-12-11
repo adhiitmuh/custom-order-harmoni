@@ -1505,7 +1505,8 @@
 
     const btn = document.getElementById('submitBtn')
     const resetBtn = () => { btn.disabled = false; btn.textContent = 'Buat Order' }
-    const setStatus = (text) => { btn.textContent = text }
+    let _langkah = 'persiapan'
+    const setStatus = (text) => { btn.textContent = text; _langkah = String(text).replace(/…|\.\.\./g, '').trim() }
     btn.disabled = true
 
     let timeoutId
@@ -1606,6 +1607,7 @@
           } catch (err) { console.warn('Riwayat pembayaran gagal dicatat:', err); alert('⚠ Order tersimpan, tetapi DP belum tercatat di riwayat pembayaran (' + err.message + ').\nBuka order ini lalu catat DP lewat "+ Tambah Pembayaran".') }
         }
 
+        setStatus('Menyimpan info halaman customer…')
         await setDoc(doc(db,'public_order_info', chatToken), {
           orderId,
           orderNumber,
@@ -1643,6 +1645,7 @@
             : promoItems.length
               ? `Item harga Promo: ${promoItems.join(', ')}`
               : 'Harga di luar tier normal'
+          setStatus('Mengirim notifikasi approval…')
           await addDoc(collection(db, 'notifications'), {
             type: 'price_approval',
             orderId,
@@ -1669,8 +1672,8 @@
       errEl.textContent = err.message.includes('timeout')
         ? err.message
         : (err.code === 'permission-denied' || /insufficient permissions/i.test(err.message))
-          ? `Gagal membuat order: akun ini tidak punya izin membuat order di divisi ${lbl}. Minta Owner memeriksa akses akun ini di Portal → Kelola Pengguna → Custom Order (peran & divisi), lalu keluar dan login ulang.`
-          : 'Gagal membuat order: ' + err.message
+          ? `Gagal membuat order (langkah: ${_langkah}): akun ini tidak punya izin di divisi ${lbl}. Coba keluar lalu login ulang. Kalau masih gagal, minta Owner memeriksa akses akun ini di Portal → Kelola Pengguna → Custom Order (peran & divisi).`
+          : `Gagal membuat order (langkah: ${_langkah}): ` + err.message
       errEl.style.display = ''
       resetBtn()
     }
