@@ -165,7 +165,9 @@
   const ketBawaan = t => t.ketHarga || (t.upahPerPcs && t.qty ? `${t.qty} pcs × ${rp(t.upahPerPcs)}${t.itemKey ? ' · ' + t.itemKey : ''}` : '')
 
   // Upah penjahit yang sama untuk order yang sama yang SUDAH dibayar (entri lain) → tanda supaya tidak dikira dobel
-  const dibayarSebelumnya = (o, t) => daftarPenjahit(o).filter(x => x.id !== t.id && kunciPenjahit(x) === kunciPenjahit(t) && pembayaranPenjahit(o, x))
+  // pg (opsional): pengajuan yang sedang ditampilkan — kerjaan yang dibayar lewat pengajuan itu sendiri (dibayar bersamaan) tidak dihitung "sebelumnya"
+  const dibayarSebelumnya = (o, t, pg) => daftarPenjahit(o).filter(x => x.id !== t.id && kunciPenjahit(x) === kunciPenjahit(t) && pembayaranPenjahit(o, x)
+      && !(pg && (pembayaranPenjahit(o, x).pengajuanId === pg.id || (pg.items || []).some(i => i.orderId === o.id && i.entryId === x.id))))
     .reduce((a, x) => a + (+pembayaranPenjahit(o, x).jumlah || +x.upah || 0), 0)
   function semuaKerjaan() {
     const aktif = sedangDiajukan()
@@ -406,7 +408,7 @@
         <div style="font-size:12px;margin-bottom:8px">${(p.items || []).map((it, i) => `<div style="padding:4px 0;border-bottom:1px solid rgba(3,69,67,.06)">
           <div style="display:flex;justify-content:space-between;gap:8px"><span>${i + 1}. <a href="order.html?id=${it.orderId}" target="_blank" style="color:var(--green)">${esc(it.orderNumber)}</a> · ${esc(it.customerName)}${it.qty ? ' · ' + esc(it.qty) + ' pcs' : ''}</span><b>${rp(it.upah)}</b></div>
           ${it.ketHarga ? `<div style="font-size:11px;color:#7c3aed;margin-top:1px">💬 ${esc(it.ketHarga)}</div>` : ''}
-          ${(() => { const o = orders.find(x => x.id === it.orderId), e = o && daftarPenjahit(o).find(x => x.id === it.entryId), sb = it.sudahDibayar || (e ? dibayarSebelumnya(o, e) : 0)
+          ${(() => { const o = orders.find(x => x.id === it.orderId), e = o && daftarPenjahit(o).find(x => x.id === it.entryId), sb = it.sudahDibayar || (e ? dibayarSebelumnya(o, e, p) : 0)
             return sb ? `<div style="font-size:11px;color:#b45309;font-weight:700;margin-top:1px">⚠️ Order ini sebelumnya sudah dibayar ${rp(sb)} ke penjahit ini${(it.alasanTambahan || e?.alasanTambahan) ? ' — ' + esc(it.alasanTambahan || e.alasanTambahan) : ''}</div>` : '' })()}</div>`).join('')}</div>
         ${statusWa}
         ${st === 'dibayar' ? `<div style="font-size:12px;color:#047857;font-weight:700">✓ Ditransfer ${rp(p.jumlahDibayar ?? p.total)} oleh ${esc(p.dibayarOleh || '')} · ${tgl(p.dibayarAt)}</div>
