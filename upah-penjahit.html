@@ -74,6 +74,12 @@
         <button class="tab-st" data-st="batal" onclick="pilihTab('batal')">Dibatalkan</button>
       </div>
     </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <select id="fPenjahit" onchange="renderPengajuan()" style="flex:1 1 200px;font-size:14px"><option value="">Semua penjahit</option></select>
+      <input type="month" id="fBulan" onchange="renderPengajuan()" style="flex:0 1 170px;font-size:14px" title="Kosongkan untuk semua bulan">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('fPenjahit').value='';document.getElementById('fBulan').value='';renderPengajuan()">Reset</button>
+    </div>
+    <div id="ringkasPenjahit"></div>
     <div id="daftarPengajuan"><div class="loading">Memuat…</div></div>
 
     <!-- Pengaturan Adi -->
@@ -364,15 +370,56 @@
       const m = (t.penjahitId && master.find(x => x.id === t.penjahitId)) || master.find(x => x.nama.trim().toLowerCase() === String(t.nama || '').trim().toLowerCase())
       out.push({ id: `langsung:${o.id}:${eid}`, orderId: o.id, entryId: eid, orderNumber: o.orderNumber || '', customerName: o.customerName || '', qty: t.qty,
         penjahitNama: t.nama || '—', bank: m?.bank || '', noRek: m?.noRek || '', atasNama: m?.atasNama || '',
+        penjahitId: t.penjahitId || m?.id || null,
         jumlah: Number(pay.jumlah) || Number(t.upah) || 0, by: pay.by, at: pay.at, bukti: pay.bukti || null })
     }))
     return out.sort((a, b) => (b.at?.seconds || 0) - (a.at?.seconds || 0))
   }
+  // Filter per penjahit & bulan + ringkasan upah penjahit itu
+  const kunciPj = x => x.penjahitId || ('nama:' + String(x.penjahitNama || '').trim().toLowerCase())
+  const bulanDari = t => { const d = t?.toDate ? t.toDate() : t?.seconds ? new Date(t.seconds * 1000) : null; return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : '' }
+  window.renderPengajuan = () => renderPengajuan()   // dipanggil dari filter (onchange)
+  function isiFilterPenjahit() {
+    const sel = document.getElementById('fPenjahit'); if (!sel) return
+    const lama = sel.value, peta = new Map()
+    master.forEach(m => peta.set(m.id, m.nama))
+    ;[...pengajuan, ...bayarLangsung()].forEach(x => { const k = kunciPj(x); if (!peta.has(k)) peta.set(k, x.penjahitNama || '—') })
+    sel.innerHTML = '<option value="">Semua penjahit</option>' + [...peta.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')
+    sel.value = [...sel.options].some(o => o.value === lama) ? lama : ''
+  }
   function renderPengajuan() {
     const el = document.getElementById('daftarPengajuan')
-    const list = pengajuan.filter(p => (p.status || 'diajukan') === tab)
+    isiFilterPenjahit()
+    const fPj = document.getElementById('fPenjahit')?.value || '', fBln = document.getElementById('fBulan')?.value || ''
+    const cocok = (x, tglX) => (!fPj || kunciPj(x) === fPj) && (!fBln || bulanDari(tglX) === fBln)
+    const tglPg = p => (p.status === 'dibayar' ? p.dibayarAt : null) || p.createdAt
+    const semuaLangsung = bayarLangsung()
+    // Ringkasan untuk penjahit terpilih (semua status)
+    const rk = document.getElementById('ringkasPenjahit')
+    if (rk) {
+      if (!fPj) rk.innerHTML = ''
+      else {
+        const pg = pengajuan.filter(p => cocok(p, tglPg(p))), ld = semuaLangsung.filter(x => cocok(x, x.at))
+        const dibayar = pg.filter(p => p.status === 'dibayar').reduce((t, p) => t + (Number(p.jumlahDibayar ?? p.total) || 0), 0) + ld.reduce((t, x) => t + x.jumlah, 0)
+        const tunggu = pg.filter(p => (p.status || 'diajukan') === 'diajukan').reduce((t, p) => t + (Number(p.total) || 0), 0)
+        const nOrder = new Set([...pg.filter(p => p.status !== 'batal').flatMap(p => (p.items || []).map(i => i.orderId)), ...ld.map(x => x.orderId)]).size
+        const pcs = pg.filter(p => p.status !== 'batal').flatMap(p => p.items || []).reduce((t, i) => t + (Number(i.qty) || 0), 0) + ld.reduce((t, x) => t + (Number(x.qty) || 0), 0)
+        const m = master.find(x => x.id === fPj)
+        rk.innerHTML = `<div class="pg-card" style="background:#f0fdf4;border-color:#bbf7d0">
+          <div style="font-size:15px;font-weight:800">🧵 ${esc(m?.nama || document.getElementById('fPenjahit').selectedOptions[0]?.textContent || '')}${fBln ? ` · ${esc(fBln)}` : ' · semua bulan'}</div>
+          ${m?.noRek ? `<div style="font-size:12px;color:#075985;margin-top:2px">🏦 ${esc(m.bank || '')} <b style="font-family:monospace">${esc(m.noRek)}</b> a.n. ${esc(m.atasNama || '-')}</div>` : ''}
+          <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-size:13px">
+            <span>Sudah ditransfer<br><b style="font-size:17px;color:#047857">${rp(dibayar)}</b></span>
+            <span>Menunggu transfer<br><b style="font-size:17px;color:#b45309">${rp(tunggu)}</b></span>
+            <span>Order<br><b style="font-size:17px">${nOrder}</b></span>
+            <span>Pcs<br><b style="font-size:17px">${pcs.toLocaleString('id-ID')}</b></span>
+            <span>Pengajuan<br><b style="font-size:17px">${pg.filter(p => p.status !== 'batal').length}</b>${ld.length ? ` <span style="font-size:11px;color:rgba(3,69,67,.5)">+${ld.length} langsung</span>` : ''}</span>
+          </div></div>`
+      }
+    }
+    const list = pengajuan.filter(p => (p.status || 'diajukan') === tab && cocok(p, tglPg(p)))
     const isOwner = profile.role === 'owner'
-    const langsung = tab === 'dibayar' ? bayarLangsung() : []
+    const langsung = tab === 'dibayar' ? semuaLangsung.filter(x => cocok(x, x.at)) : []
     if (!list.length && !langsung.length) { el.innerHTML = `<div class="empty"><p>${tab === 'diajukan' ? 'Tidak ada pengajuan yang menunggu transfer' : 'Belum ada data'}</p></div>`; return }
     el.innerHTML = (langsung.length ? `<div style="font-size:12px;font-weight:800;color:rgba(3,69,67,.6);margin:4px 0 8px">Ditransfer langsung dari halaman order (tanpa pengajuan)</div>` + langsung.map(x => `<div class="pg-card">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
