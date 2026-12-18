@@ -3491,6 +3491,8 @@
     if (flagged) {
       setDoc(doc(db,'chat_flags', `${order.chatToken}_${_refPesan.id}`), {
         chatToken: order.chatToken,
+        division: order.division || '',
+        lokasiId: order.lokasiId || '',
         orderId,
         orderNumber: order.orderNumber || '',
         staffId: profile.id,

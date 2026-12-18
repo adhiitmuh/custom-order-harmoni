@@ -375,12 +375,17 @@ service cloud.firestore {
 
     // Flag pesan mencurigakan — staff menulis, owner yang baca & tinjau
     // Pemantau chat & notifikasi push — ditulis hanya oleh Worker (service account)
+    // Owner semua; Pemilik Divisi hanya divisinya; Kepala Cabang hanya lokasinya
+    function bacaLaporanChat(d) {
+      return isOwner() || (isDivisiOwner() && d.get('division', '') in divisiSaya())
+        || (isStaffAuth() && role() == 'manager' && d.get('lokasiId', '') != '' && d.get('lokasiId', '') == lokasiSaya());
+    }
     match /chat_status/{token} {
-      allow read: if isOwner();
+      allow read: if bacaLaporanChat(resource.data);
       allow write: if false;
     }
     match /chat_respon/{id} {
-      allow read: if isOwner();
+      allow read: if bacaLaporanChat(resource.data);
       allow write: if false;
     }
     match /push_tokens/{id} {
@@ -391,7 +396,7 @@ service cloud.firestore {
     }
 
     match /chat_flags/{id} {
-      allow read: if isOwner();
+      allow read: if bacaLaporanChat(resource.data);
       allow create: if isStaffAuth();
       allow update: if isOwner();
       allow delete: if isOwner();

@@ -2439,7 +2439,7 @@ async function runChatMonitor(env, sekarang = new Date()) {
         const alasan = m.type === 'text' || m.text ? cekCuriga(m.text) : null
         if (alasan) {
           const ok = await firestoreCreateOnce(pid, token, 'chat_flags', `${id}_${msgId}`, {
-            chatToken: id, orderId: c.orderId || null, orderNumber: c.orderNumber || '', staffId: m.senderId || '', staffName: m.senderName || '',
+            chatToken: id, orderId: c.orderId || null, orderNumber: c.orderNumber || '', division: c.division || '', lokasiId: c.lokasiId || '', staffId: m.senderId || '', staffName: m.senderName || '',
             staffRole: m.senderRole || '', messageText: String(m.text || '').slice(0, 2000), flagReason: alasan, flagType: 'suspicious',
             reviewed: false, sumber: 'server', createdAt: at,
           })

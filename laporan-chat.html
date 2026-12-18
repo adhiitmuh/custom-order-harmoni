@@ -10,7 +10,7 @@
   <title>Laporan Chat — Harmoni</title>
   <link rel="stylesheet" href="css/style.css?v=20261108a">
   <style>
-    .lc-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+    .lc-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
     .lc-stat { background:var(--white); border:1px solid rgba(3,69,67,.08); border-radius:12px; padding:14px; }
     .lc-stat b { display:block; font-size:22px; color:var(--green); }
     .lc-stat span { font-size:12px; color:rgba(3,69,67,.55); }
@@ -45,6 +45,7 @@
       <p style="font-size:13px;color:rgba(3,69,67,.55);margin-top:4px">Waktu balas tiap admin, chat yang belum dibalas, kata mencurigakan, dan customer yang chat tapi belum jadi order. Data dicatat otomatis oleh sistem setiap 5 menit dan tidak bisa diubah staf.</p>
     </div>
 
+    <div id="cakupan" style="font-size:12px;font-weight:700;color:var(--green);margin-bottom:8px"></div>
     <div class="lc-set" style="margin-bottom:14px">
       <label>Bulan<select id="fBulan"></select></label>
     </div>
@@ -53,7 +54,7 @@
 
     <div class="card lc-card">
       <h2>⏳ Belum dibalas sekarang</h2>
-      <div class="sub">Customer yang menunggu balasan admin. Pengingat dikirim ke admin setelah <span class="bt">10</span> menit, dan ke Bapak setelah <span class="bt3">30</span> menit (jam kerja).</div>
+      <div class="sub">Customer yang menunggu balasan admin. Pengingat dikirim ke admin setelah <span class="bt">10</span> menit, dan ke Owner setelah <span class="bt3">30</span> menit (jam kerja).</div>
       <div class="lc-wrap" id="tunggu"><div class="kosong">Memuat…</div></div>
     </div>
 
@@ -65,13 +66,13 @@
       <div class="lc-wrap" id="terlama"></div>
     </div>
 
-    <div class="card lc-card">
+    <div class="card lc-card khusus-owner">
       <h2>🔎 Chat tanpa order</h2>
       <div class="sub">Konsultasi yang sudah chat tapi belum dijadikan order (lebih dari 2 hari). Perlu dicek: belum ditindaklanjuti, atau order diambil di luar sistem? Tanda "ada order atas nama sama" berarti kemungkinan sudah order lewat jalur lain di aplikasi.</div>
       <div class="lc-wrap" id="tanpaOrder"><div class="kosong">Memuat…</div></div>
     </div>
 
-    <div class="card lc-card">
+    <div class="card lc-card khusus-owner">
       <h2>⚙️ Pengaturan pengingat</h2>
       <div class="sub">Berlaku untuk pengingat chat belum dibalas. Jam dalam WITA; di luar jam kerja tidak ada pengingat, dan waktu tunggu dihitung mulai jam buka.</div>
       <div class="lc-set">
@@ -87,7 +88,7 @@
 
 <script type="module">
   import { db } from './js/config.js'
-  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { requireAuth, dataAuthReady, divisiSaya } from './js/auth.js'
   import { collection, query, where, getDocs, getDoc, setDoc, doc, onSnapshot, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { esc } from './js/utils.js'
 
@@ -98,9 +99,24 @@
   const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2 }
   const linkChat = c => c.orderId ? `order.html?id=${encodeURIComponent(c.orderId)}#chat` : 'inbox.html'
   let cfg = { batasMenit: 10, jamMulai: 8, jamSelesai: 21 }
+  // Cakupan: Owner semua; Pemilik Divisi divisinya; Kepala Cabang lokasinya (selaras Firestore rules bacaLaporanChat)
+  let isOwner = false, cakupan = [[]]   // daftar filter tambahan per query
+  const q = (koleksi, ...w) => cakupan.map(c => query(collection(db, koleksi), ...w, ...c))
+  async function ambilSemua(koleksi, ...w) { const hasil = await Promise.all(q(koleksi, ...w).map(x => getDocs(x))); const m = new Map(); hasil.forEach(h => h.docs.forEach(d => m.set(d.id, d.data()))); return [...m.values()] }
 
   requireAuth(async (profile) => {
-    if (profile.role !== 'owner') { location.href = 'orders.html'; return }
+    isOwner = profile.role === 'owner'
+    if (profile.role === 'divisi') {
+      const dd = divisiSaya(profile)
+      if (!dd.length) { document.querySelector('.main').innerHTML = '<div class="kosong">Divisi Bapak/Ibu belum diatur. Hubungi Owner.</div>'; return }
+      cakupan = dd.map(d => [where('division', '==', d)])
+      document.getElementById('cakupan').textContent = 'Menampilkan chat divisi: ' + dd.join(', ')
+    } else if (profile.role === 'manager') {
+      if (!profile.lokasiId) { document.querySelector('.main').innerHTML = '<div class="kosong">Lokasi Kepala Cabang belum diatur. Hubungi Owner.</div>'; return }
+      cakupan = [[where('lokasiId', '==', profile.lokasiId)]]
+      document.getElementById('cakupan').textContent = 'Menampilkan chat lokasi: ' + (profile.lokasiNama || profile.branch || profile.lokasiId)
+    } else if (!isOwner) { location.href = 'orders.html'; return }
+    if (!isOwner) document.querySelectorAll('.khusus-owner').forEach(e => e.remove())
     await dataAuthReady
     const sel = document.getElementById('fBulan')
     const now = new Date(Date.now() + 8 * 3600e3)
@@ -109,9 +125,9 @@
     sel.addEventListener('change', muatBulan)
 
     try { const s = await getDoc(doc(db, 'settings', 'chat_monitor')); if (s.exists()) cfg = { ...cfg, ...s.data() } } catch {}
-    document.getElementById('sBatas').value = cfg.batasMenit; document.getElementById('sMulai').value = cfg.jamMulai; document.getElementById('sSelesai').value = cfg.jamSelesai
+    if (isOwner) { document.getElementById('sBatas').value = cfg.batasMenit; document.getElementById('sMulai').value = cfg.jamMulai; document.getElementById('sSelesai').value = cfg.jamSelesai }
     document.querySelectorAll('.bt').forEach(e => e.textContent = cfg.batasMenit); document.querySelectorAll('.bt3').forEach(e => e.textContent = cfg.batasMenit * 3)
-    document.getElementById('btnSimpanSet').addEventListener('click', async () => {
+    document.getElementById('btnSimpanSet')?.addEventListener('click', async () => {
       const b = +document.getElementById('sBatas').value, m = +document.getElementById('sMulai').value, s = +document.getElementById('sSelesai').value
       const info = document.getElementById('infoSet')
       if (!(b >= 3 && b <= 120) || !(m >= 0 && m < s && s <= 24)) { info.textContent = '⚠️ Angka tidak valid'; return }
@@ -119,8 +135,11 @@
       catch (e) { info.textContent = '⚠️ Gagal: ' + e.message }
     })
 
-    onSnapshot(query(collection(db, 'chat_status'), where('menunggu', '==', true)), snap => renderTunggu(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-      e => { document.getElementById('tunggu').innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>` })
+    const tungguPer = new Map()
+    q('chat_status', where('menunggu', '==', true)).forEach((qq, i) => onSnapshot(qq, snap => {
+      tungguPer.set(i, snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      const m = new Map(); [...tungguPer.values()].flat().forEach(x => m.set(x.id, x)); renderTunggu([...m.values()])
+    }, e => { document.getElementById('tunggu').innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>` }))
     muatBulan()
   })
 
@@ -144,12 +163,13 @@
     const awal = new Date(Date.UTC(y, m - 1, 1) - 8 * 3600e3), akhir = new Date(Date.UTC(y, m, 1) - 8 * 3600e3)
     try {
       const [r, f] = await Promise.all([
-        getDocs(query(collection(db, 'chat_respon'), where('bulan', '==', b))),
-        getDocs(query(collection(db, 'chat_flags'), where('createdAt', '>=', Timestamp.fromDate(awal)), where('createdAt', '<', Timestamp.fromDate(akhir)))),
+        ambilSemua('chat_respon', where('bulan', '==', b)),
+        isOwner ? ambilSemua('chat_flags', where('createdAt', '>=', Timestamp.fromDate(awal)), where('createdAt', '<', Timestamp.fromDate(akhir)))
+                : ambilSemua('chat_flags').then(l => l.filter(x => { const t = tgl(x.createdAt); return t && t >= awal && t < akhir })),
       ])
-      _bulan = { respon: r.docs.map(d => d.data()), flags: f.docs.map(d => d.data()) }
+      _bulan = { respon: r, flags: f }
     } catch (e) { document.getElementById('perAdmin').innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>`; return }
-    renderAdmin(); renderRingkas(); muatTanpaOrder(awal, akhir)
+    renderAdmin(); renderRingkas(); if (isOwner) muatTanpaOrder(awal, akhir)
   }
 
   function renderAdmin() {
@@ -160,7 +180,7 @@
     const batas = cfg.batasMenit * 60
     document.getElementById('perAdmin').innerHTML = rows.length ? `<table class="lc-tbl"><thead><tr><th>Admin</th><th style="text-align:right">Chat dibalas</th><th style="text-align:right">Rata-rata</th><th style="text-align:right">Median</th><th style="text-align:right">≤ ${cfg.batasMenit} mnt</th><th style="text-align:right">&gt; ${cfg.batasMenit * 3} mnt</th><th style="text-align:right">Terlama</th><th style="text-align:right">🚩 Mencurigakan</th></tr></thead><tbody>${rows.map(a => {
       const n = a.dtk.length, rata = n ? a.dtk.reduce((x, y) => x + y, 0) / n : null, cepat = n ? Math.round(a.dtk.filter(d => d <= batas).length / n * 100) : null, lambat = a.dtk.filter(d => d > batas * 3).length
-      return `<tr><td><b>${esc(a.nama)}</b> <span class="lc-pill">${esc(a.role)}</span></td><td class="n">${n}</td><td class="n ${rata > batas * 3 ? 'merah' : rata > batas ? 'kuning' : n ? 'hijau' : ''}">${durasi(rata)}</td><td class="n">${durasi(median(a.dtk))}</td><td class="n">${cepat == null ? '—' : cepat + '%'}</td><td class="n ${lambat ? 'merah' : ''}">${lambat}</td><td class="n">${durasi(n ? Math.max(...a.dtk) : null)}</td><td class="n ${a.flag ? 'merah' : ''}">${a.flag ? `<a href="audit-chat.html" class="merah">${a.flag}</a>` : 0}</td></tr>`
+      return `<tr><td><b>${esc(a.nama)}</b> <span class="lc-pill">${esc(a.role)}</span></td><td class="n">${n}</td><td class="n ${rata > batas * 3 ? 'merah' : rata > batas ? 'kuning' : n ? 'hijau' : ''}">${durasi(rata)}</td><td class="n">${durasi(median(a.dtk))}</td><td class="n">${cepat == null ? '—' : cepat + '%'}</td><td class="n ${lambat ? 'merah' : ''}">${lambat}</td><td class="n">${durasi(n ? Math.max(...a.dtk) : null)}</td><td class="n ${a.flag ? 'merah' : ''}">${a.flag ? (isOwner ? `<a href="audit-chat.html" class="merah">${a.flag}</a>` : a.flag) : 0}</td></tr>`
     }).join('')}</tbody></table>` : '<div class="kosong">Belum ada data bulan ini. Pencatatan dimulai sejak fitur ini aktif.</div>'
     const lama = [..._bulan.respon].sort((a, b) => (+b.detik) - (+a.detik)).slice(0, 10)
     document.getElementById('terlama').innerHTML = lama.length ? `<table class="lc-tbl"><thead><tr><th>Customer</th><th>Order</th><th>Admin</th><th>Customer chat</th><th style="text-align:right">Dibalas setelah</th><th></th></tr></thead><tbody>${lama.map(r => `<tr><td>${esc(r.customerName || '—')}</td><td>${r.orderNumber ? esc(r.orderNumber) : '<span class="lc-pill">konsultasi</span>'}</td><td>${esc(r.staffNama || '—')}</td><td>${fmtTgl(tgl(r.customerAt))}</td><td class="n ${+r.detik > batas * 3 ? 'merah' : +r.detik > batas ? 'kuning' : ''}">${durasi(+r.detik)}</td><td><a href="${linkChat(r)}" class="btn btn-ghost btn-sm">Buka</a></td></tr>`).join('')}</tbody></table>` : ''
@@ -195,7 +215,7 @@
       [_nTunggu, 'Menunggu balasan sekarang', _nTunggu ? 'merah' : 'hijau'],
       [durasi(rata), 'Rata-rata waktu balas', rata > batas ? 'kuning' : ''],
       [_bulan.flags.length, 'Pesan mencurigakan', _bulan.flags.length ? 'merah' : ''],
-      [_nTanpa, 'Konsultasi tanpa order', _nTanpa ? 'kuning' : ''],
+      ...(isOwner ? [[_nTanpa, 'Konsultasi tanpa order', _nTanpa ? 'kuning' : '']] : []),
     ].map(([v, l, k]) => `<div class="lc-stat"><b class="${k}">${v}</b><span>${l}</span></div>`).join('')
   }
 </script>

@@ -405,6 +405,10 @@ export function renderSidebar(profile) {
       <a href="upah-penjahit.html" class="sidebar-link ${page==='upah-penjahit.html'?'active':''}">
         <span class="icon">🧵</span>Upah Penjahit
       </a>` : ''}
+      ${isDivisi ? `
+      <a href="laporan-chat.html" class="sidebar-link ${page==='laporan-chat.html'?'active':''}">
+        <span class="icon">📊</span>Laporan Chat
+      </a>` : ''}
     </div>
 
     ${!isDivisi && (profile.role === 'owner' || profile.role === 'manager' || profile.role === 'cs') ? `
@@ -418,7 +422,8 @@ export function renderSidebar(profile) {
       ${profile.role === 'owner' ? `
       <a href="audit-chat.html" class="sidebar-link ${page==='audit-chat.html'?'active':''}">
         <span class="icon">🚩</span>Audit Chat
-      </a>
+      </a>` : ''}
+      ${['owner', 'manager'].includes(profile.role) ? `
       <a href="laporan-chat.html" class="sidebar-link ${page==='laporan-chat.html'?'active':''}">
         <span class="icon">📊</span>Laporan Chat
       </a>` : ''}
