@@ -682,6 +682,8 @@
             orderId: info.orderId || null,
           }),
         }).catch(() => {})
+        // Notifikasi push ke HP/komputer staf (isi dibaca Worker dari Firestore)
+        fetch(`${WORKER_URL}/push-chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).catch(() => {})
       }
     } finally { btn.disabled = false }
   }
@@ -792,6 +794,8 @@
             orderId: info.orderId || null,
           }),
         }).catch(() => {})
+        // Notifikasi push ke HP/komputer staf (isi dibaca Worker dari Firestore)
+        fetch(`${WORKER_URL}/push-chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).catch(() => {})
       }
     } finally { if (btn) btn.disabled = false }
   }

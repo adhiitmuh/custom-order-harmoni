@@ -25,6 +25,7 @@ const dataApp    = initializeApp(dataConfig, 'data')
 const harmoniApp = initializeApp(harmoniConfig, 'harmoni-auth')
 
 export const app      = harmoniApp
+export { dataApp }
 export const auth     = getAuth(harmoniApp)
 export const dataAuth = getAuth(dataApp)
 export const db       = getFirestore(dataApp)   // memory-only cache, no IndexedDB complexity

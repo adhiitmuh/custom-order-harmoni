@@ -490,6 +490,7 @@ export function renderSidebar(profile) {
     </div>
     </div>
 
+    <div id="pushSlot"></div>
     <div class="sidebar-user">
       <div class="avatar">${(profile.name||'U')[0].toUpperCase()}</div>
       <div style="flex:1;min-width:0">
@@ -503,6 +504,8 @@ export function renderSidebar(profile) {
 
   pasangLipatSidebar(el)
   cekVersiBaru()
+  const _slotPush = document.getElementById('pushSlot')
+  import('./push.js?v=20261218a').then(m => m.pasangPanelPush(_slotPush, profile)).catch(e => console.warn('[push]', e))
 
   document.getElementById('logoutBtn')?.addEventListener('click', async () => {
     sessionStorage.clear()

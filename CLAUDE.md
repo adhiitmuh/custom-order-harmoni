@@ -68,6 +68,12 @@ Uang: tagihan (follow up belum lunas), laporan-harian, kas-cabang (Tutup Kasir),
 Master: knowledge (daftar harga & product knowledge), divisi, lokasi, supplier, users, settings.
 Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kain.html (katalog kain YH tanpa stok, cari warna dari foto `?foto=1`, pilih warna → WA).
 
+## Notifikasi push (gratis, bukan WA)
+- FCM web push. `js/push.js` (panel di sidebar `#pushSlot`: Aktifkan/Tes/Matikan; token disegarkan maks 1×/hari). `sw.js` menangani `push` + `notificationclick` (buka `order.html?id=…#chat` / inbox). `manifest.json` (wajib untuk iPhone: Tambah ke Layar Utama).
+- Token perangkat **hanya ditulis Worker** (`/push-register`, `/push-unregister`, `/push-test`) ke `push_tokens/{sha256}`; role/divisi/lokasi diambil dari Portal (tidak bisa dipalsukan). Tanpa rules = tertutup untuk browser.
+- `chat.html` memanggil `/push-chat {token}` setelah customer kirim pesan; Worker membaca pesan terakhir dari Firestore (harus `senderRole:'customer'`, < 5 menit, dedupe `push_state/{token}`), lalu kirim ke staf yang boleh melihat order (`pushBolehLihat`, selaras `canSeeOrder`; produksi tidak; konsultasi → owner/data/CS pusat). Token mati (404/UNREGISTERED) dihapus.
+- Butuh "Firebase Cloud Messaging API (V1)" aktif di project `harmoni-custom-order`; memakai service account Worker yang sama (scope firebase.messaging).
+
 ## Worker (`api/create-order.js`)
 `/custom-token`, `/cek-pin`, `/set-pin` (Owner), `/supplier-order`, `/price-list-save`, `/create-order`, `/create-order-from-chat`, `/get-order`, `/update-status`, `/notify-cs` (increment `unreadCustomerChat`), `/send-chat-reply`, `/start-consultation`, `/knowledge`, `/qris-img`, `/backup`·`/backups`·`/trigger-backup`, `/trigger-deadline-check`, endpoint order Konveksi untuk YH. Secrets lewat `wrangler secret put` — jangan pernah ditempel di chat/commit.
 

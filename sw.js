@@ -44,3 +44,24 @@ self.addEventListener('fetch', e => {
     )
   }
 })
+
+// ── Notifikasi push chat customer (FCM, pesan data) ──
+self.addEventListener('push', e => {
+  let d = {}
+  try { const j = e.data ? e.data.json() : {}; d = j.data || j } catch { d = { body: e.data ? e.data.text() : '' } }
+  const judul = d.title || 'Harmoni Custom Order'
+  e.waitUntil(self.registration.showNotification(judul, {
+    body: d.body || 'Ada pesan baru', tag: d.tag || undefined, renotify: !!d.tag,
+    icon: '/custom-order-harmoni/img/icon-192.png', badge: '/custom-order-harmoni/img/icon-192.png',
+    data: { url: d.url || '/custom-order-harmoni/dashboard.html' }, requireInteraction: false,
+  }))
+})
+self.addEventListener('notificationclick', e => {
+  e.notification.close()
+  const url = (e.notification.data && e.notification.data.url) || '/custom-order-harmoni/dashboard.html'
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if (c.url === url && 'focus' in c) return c.focus() }
+    for (const c of list) { if (c.url.includes('/custom-order-harmoni/') && 'navigate' in c) return c.focus().then(() => c.navigate(url)) }
+    return self.clients.openWindow(url)
+  }))
+})

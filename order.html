@@ -23,6 +23,10 @@
     }
     .print-only { display: none; }
   </style>
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Custom Order">
 </head>
 <body>
 <div class="layout">
@@ -190,6 +194,7 @@
       }
     }, 10000)
     loadOrder(profile, loadTimeout).then(() => {
+      if (location.hash === '#chat') setTimeout(() => document.getElementById('chat')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
       // Baru dibuat dari Order Baru → tawarkan pemberitahuan WA ke divisi
       const params = new URLSearchParams(location.search)
       if (params.get('baru') === '1' && order) {
@@ -967,7 +972,7 @@
       </div>
 
       <!-- Chat Panel -->
-      <div class="card no-print" style="margin-top:20px">
+      <div class="card no-print" id="chat" style="margin-top:20px;scroll-margin-top:70px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
           <div style="display:flex;align-items:center;gap:8px">
             <h2 style="font-size:14px;font-weight:700">💬 Chat Design</h2>

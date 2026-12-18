@@ -173,6 +173,19 @@ export default {
       return handleCustomToken(request, env)
     }
 
+    // ── Notifikasi push (FCM) ke HP/komputer staf ──
+    if (request.method === 'POST' && url.pathname === '/push-register') return handlePushRegister(request, env)
+    if (request.method === 'POST' && url.pathname === '/push-unregister') return handlePushUnregister(request, env)
+    if (request.method === 'POST' && url.pathname === '/push-test') return handlePushTest(request, env)
+    // /push-chat: dipanggil chat.html (publik) setelah customer kirim pesan. Isi notifikasi dibaca
+    // dari Firestore oleh Worker, bukan dari request, jadi tidak bisa dipalsukan.
+    if (request.method === 'POST' && url.pathname === '/push-chat') {
+      const body = await request.json().catch(() => null)
+      if (!body?.token || !/^[A-Za-z0-9_-]{6,80}$/.test(body.token)) return json({ error: 'token tidak valid' }, 400)
+      ctx.waitUntil(handlePushChat(body.token, env).catch(e => console.error('push-chat', e)))
+      return json({ success: true })
+    }
+
     // /send-chat-reply: dari inbox.html, verifikasi Firebase ID token (tidak perlu API_SECRET_KEY)
     if (request.method === 'POST' && url.pathname === '/send-chat-reply') {
       return handleSendChatReply(request, env)
@@ -1782,7 +1795,7 @@ function parseServiceAccountKey(raw) {
   }
 }
 
-async function getFirebaseToken(env, keyStr) {
+async function getFirebaseToken(env, keyStr, scope) {
   const sa = parseServiceAccountKey(keyStr || env.FIREBASE_SERVICE_ACCOUNT_KEY)
   const now = Math.floor(Date.now() / 1000)
 
@@ -1795,7 +1808,7 @@ async function getFirebaseToken(env, keyStr) {
     aud: 'https://oauth2.googleapis.com/token',
     iat: now,
     exp: now + 3600,
-    scope: 'https://www.googleapis.com/auth/datastore',
+    scope: scope || 'https://www.googleapis.com/auth/datastore',
   }))
 
   const privateKey = await crypto.subtle.importKey(
@@ -2127,4 +2140,162 @@ async function handlePriceListSave(request, env) {
     return json({ success: true, items, ditolak, usulan: usulan.length })
   }
   return json({ error: 'Daftar harga sedang diubah orang lain — coba lagi' }, 409)
+}
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// NOTIFIKASI PUSH (Firebase Cloud Messaging) — gratis, tanpa WA
+// push_tokens/{sha256(token)} ditulis HANYA oleh Worker (profil diambil dari Portal, tidak bisa dipalsukan)
+// ════════════════════════════════════════════════════════════════════════════
+const PUSH_ROLES = ['owner', 'cs', 'manager', 'divisi', 'data']
+
+function fsVal(v) {
+  if (v === null || v === undefined) return { nullValue: null }
+  if (typeof v === 'boolean') return { booleanValue: v }
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }
+  if (v instanceof Date) return { timestampValue: v.toISOString() }
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fsVal) } }
+  if (typeof v === 'object') return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fsVal(x)])) } }
+  return { stringValue: String(v) }
+}
+const fsFields = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, fsVal(v)]))
+async function firestoreDeleteDoc(projectId, token, docPath) {
+  await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${docPath}`,
+    { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => {})
+}
+
+async function staffPushDariRequest(request, env) {
+  const idToken = request.headers.get('Authorization')?.replace('Bearer ', '').trim()
+  if (!idToken) return null
+  const fu = await verifyFirebaseIdToken(idToken, env)
+  if (!fu) return null
+  const staff = await getPortalStaff(idToken, fu)
+  if (!staff) return null
+  // lokasi staf (cabang/titik) dari Portal
+  const doc = await firestoreGet(PORTAL_PROJECT_ID, idToken, `users/${fu.localId}`)
+  const p = doc?.fields ? parseFields(doc.fields) : {}
+  staff.lokasiId = p.apps?.custom_order?.lokasiId || p.lokasiId || ''
+  return staff
+}
+
+async function handlePushRegister(request, env) {
+  const staff = await staffPushDariRequest(request, env)
+  if (!staff) return json({ error: 'Login tidak valid' }, 401)
+  if (!PUSH_ROLES.includes(staff.role)) return json({ error: 'Role ini tidak menerima notifikasi chat customer' }, 403)
+  const body = await request.json().catch(() => null)
+  const fcm = String(body?.fcmToken || '')
+  if (fcm.length < 20 || fcm.length > 4096) return json({ error: 'fcmToken tidak valid' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  let lokasiTipe = ''
+  if (staff.lokasiId) {
+    const l = await firestoreGet(pid, token, `lokasi/${staff.lokasiId}`)
+    lokasiTipe = l?.fields?.tipe?.stringValue || ''
+  }
+  const id = await sha256Hex(fcm)
+  await firestoreSet(pid, token, `push_tokens/${id}`, fsFields({
+    token: fcm, uid: staff.uid, nama: staff.nama || '', role: staff.role, divisi: staff.divisi || '',
+    divisions: (staff.divisions || []).filter(d => typeof d === 'string'), merangkapProduction: !!staff.merangkapProduction,
+    lokasiId: staff.lokasiId || '', lokasiTipe, perangkat: String(body?.perangkat || '').slice(0, 120), at: new Date(),
+  }))
+  return json({ success: true, id })
+}
+
+async function handlePushUnregister(request, env) {
+  const staff = await staffPushDariRequest(request, env)
+  if (!staff) return json({ error: 'Login tidak valid' }, 401)
+  const body = await request.json().catch(() => null)
+  if (!body?.fcmToken) return json({ error: 'fcmToken wajib' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const id = await sha256Hex(String(body.fcmToken))
+  const d = await firestoreGet(pid, token, `push_tokens/${id}`)
+  if (d?.fields?.uid?.stringValue === staff.uid) await firestoreDeleteDoc(pid, token, `push_tokens/${id}`)
+  return json({ success: true })
+}
+
+async function handlePushTest(request, env) {
+  const staff = await staffPushDariRequest(request, env)
+  if (!staff) return json({ error: 'Login tidak valid' }, 401)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const semua = await firestoreListAll(pid, token, 'push_tokens')
+  const milik = Object.entries(semua).filter(([, t]) => t.uid === staff.uid)
+  if (!milik.length) return json({ error: 'Perangkat ini belum terdaftar untuk notifikasi' }, 404)
+  const hasil = await kirimPush(env, milik, {
+    title: '🔔 Tes notifikasi Custom Order', body: `Halo ${staff.nama || ''}, notifikasi chat customer sudah aktif di perangkat ini.`,
+    url: 'https://adhiitmuh.github.io/custom-order-harmoni/dashboard.html', tag: 'tes-push',
+  })
+  return json({ success: hasil.terkirim > 0, ...hasil })
+}
+
+// Siapa yang menerima notifikasi chat customer untuk order ini (selaras canSeeOrder di js/auth.js; produksi tidak)
+function pushBolehLihat(t, order) {
+  if (t.role === 'owner' || t.role === 'data') return true
+  if (!order) return t.role === 'cs' && (!t.lokasiTipe || t.lokasiTipe === 'pusat')   // konsultasi tanpa order → CS pusat
+  if (t.role === 'divisi') {
+    const dd = (t.divisions || []).length ? t.divisions : (t.divisi ? [t.divisi] : [])
+    return !dd.length || dd.includes(order.division)
+  }
+  if (t.role === 'cs') {
+    if (!t.lokasiTipe || t.lokasiTipe === 'pusat') {
+      const rangkap = t.merangkapProduction ? (t.divisions || []) : []
+      return !rangkap.length || rangkap.includes(order.division)
+    }
+    return !t.lokasiId || order.lokasiId === t.lokasiId
+  }
+  if (t.role === 'manager') return !t.lokasiId || order.lokasiId === t.lokasiId
+  return false
+}
+
+async function handlePushChat(chatToken, env) {
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  // pesan terakhir di chat ini harus dari customer dan baru saja dikirim
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/chat_messages/${chatToken}:runQuery`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'messages' }], orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }], limit: 1 } }),
+  })
+  const rows = res.ok ? await res.json() : []
+  const d = rows?.[0]?.document
+  if (!d) return
+  const m = parseFields(d.fields || {}), msgId = d.name.split('/').pop()
+  if (m.senderRole !== 'customer') return
+  const umur = Date.now() - new Date(d.fields.createdAt?.timestampValue || 0).getTime()
+  if (!(umur >= -60000 && umur < 5 * 60000)) return
+  const st = await firestoreGet(pid, token, `push_state/${chatToken}`)
+  if (st?.fields?.msgId?.stringValue === msgId) return   // sudah dikirim
+  await firestoreSet(pid, token, `push_state/${chatToken}`, fsFields({ msgId, at: new Date() }))
+
+  const info = await firestoreGet(pid, token, `public_order_info/${chatToken}`)
+  const pi = info?.fields ? parseFields(info.fields) : null
+  let order = null
+  if (pi?.orderId) {
+    const o = await firestoreGet(pid, token, `orders/${pi.orderId}`)
+    if (o?.fields) { const f = parseFields(o.fields); order = { id: pi.orderId, division: f.division, lokasiId: f.lokasiId || '', orderNumber: f.orderNumber, customerName: f.customerName } }
+  }
+  const nama = m.senderName || order?.customerName || pi?.customerName || 'Customer'
+  const isi = m.type === 'image' ? '📷 Mengirim gambar' : m.type === 'file' ? `📎 ${m.fileName || 'File'}` : String(m.text || '').slice(0, 120)
+  const judul = order ? `💬 ${nama} · ${order.orderNumber || ''}` : `💬 Konsultasi baru · ${nama}`
+  const urlTuju = order ? `https://adhiitmuh.github.io/custom-order-harmoni/order.html?id=${order.id}#chat`
+                        : 'https://adhiitmuh.github.io/custom-order-harmoni/inbox.html'
+  const semua = await firestoreListAll(pid, token, 'push_tokens')
+  const target = Object.entries(semua).filter(([, t]) => pushBolehLihat(t, order))
+  if (target.length) await kirimPush(env, target, { title: judul, body: isi || 'Pesan baru', url: urlTuju, tag: 'chat-' + chatToken })
+}
+
+async function kirimPush(env, target, data) {
+  const pid = env.FIREBASE_PROJECT_ID
+  const tokenFs = await getFirebaseToken(env)
+  const akses = await getFirebaseToken(env, null, 'https://www.googleapis.com/auth/firebase.messaging')
+  let terkirim = 0, gagal = 0, dihapus = 0, galat = ''
+  await Promise.all(target.map(async ([id, t]) => {
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${pid}/messages:send`, {
+      method: 'POST', headers: { Authorization: `Bearer ${akses}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: { token: t.token, data: { title: data.title, body: data.body, url: data.url, tag: data.tag },
+        webpush: { headers: { Urgency: 'high', TTL: '86400' } } } }),
+    })
+    if (r.ok) { terkirim++; return }
+    gagal++
+    const e = await r.text()
+    if (r.status === 404 || /UNREGISTERED|INVALID_ARGUMENT.*token/i.test(e)) { dihapus++; await firestoreDeleteDoc(pid, tokenFs, `push_tokens/${id}`) }
+    else galat = e.slice(0, 300)
+  }))
+  return { terkirim, gagal, dihapus, galat }
 }
