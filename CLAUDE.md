@@ -74,6 +74,12 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 - `chat.html` memanggil `/push-chat {token}` setelah customer kirim pesan; Worker membaca pesan terakhir dari Firestore (harus `senderRole:'customer'`, < 5 menit, dedupe `push_state/{token}`), lalu kirim ke staf yang boleh melihat order (`pushBolehLihat`, selaras `canSeeOrder`; produksi tidak; konsultasi → owner/data/CS pusat). Token mati (404/UNREGISTERED) dihapus.
 - Butuh "Firebase Cloud Messaging API (V1)" aktif di project `harmoni-custom-order`; memakai service account Worker yang sama (scope firebase.messaging).
 
+## Pemantau chat (cron Worker `*/5 * * * *`, `runChatMonitor`)
+- `chat_status/{token}` (dibuat saat customer chat lewat `/push-chat`, atau staf kirim pesan → `/chat-aktif`): menunggu/menungguSejak/eskalasi/lastScanAt/admin terakhir. `chat_respon` = 1 baris per balasan (staff, detik, `bulan` WITA). Keduanya hanya Worker, dibaca Owner.
+- Kata mencurigakan dicek server (`POLA_CURIGA`) → `chat_flags/{token}_{msgId}` (id sama dengan yang ditulis order.html/inbox.html → tidak dobel; `sumber:'server'`).
+- Pengingat: ≥ batas menit → push ke staf yang berhak; ≥ 3× batas → Owner. Hanya jam kerja WITA; chat di luar jam dihitung mulai jam buka. `settings/chat_monitor {batasMenit, jamMulai, jamSelesai}`.
+- `laporan-chat.html` (Owner): belum dibalas, waktu balas per admin, balasan terlama, konsultasi tanpa order (cocokkan nama ke `orders`), pengaturan.
+
 ## Worker (`api/create-order.js`)
 `/custom-token`, `/cek-pin`, `/set-pin` (Owner), `/supplier-order`, `/price-list-save`, `/create-order`, `/create-order-from-chat`, `/get-order`, `/update-status`, `/notify-cs` (increment `unreadCustomerChat`), `/send-chat-reply`, `/start-consultation`, `/knowledge`, `/qris-img`, `/backup`·`/backups`·`/trigger-backup`, `/trigger-deadline-check`, endpoint order Konveksi untuk YH. Secrets lewat `wrangler secret put` — jangan pernah ditempel di chat/commit.
 

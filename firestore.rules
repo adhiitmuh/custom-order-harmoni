@@ -374,6 +374,22 @@ service cloud.firestore {
     }
 
     // Flag pesan mencurigakan — staff menulis, owner yang baca & tinjau
+    // Pemantau chat & notifikasi push — ditulis hanya oleh Worker (service account)
+    match /chat_status/{token} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /chat_respon/{id} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /push_tokens/{id} {
+      allow read, write: if false;
+    }
+    match /push_state/{id} {
+      allow read, write: if false;
+    }
+
     match /chat_flags/{id} {
       allow read: if isOwner();
       allow create: if isStaffAuth();

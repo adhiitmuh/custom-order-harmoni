@@ -179,6 +179,13 @@ export default {
     if (request.method === 'POST' && url.pathname === '/push-test') return handlePushTest(request, env)
     // /push-chat: dipanggil chat.html (publik) setelah customer kirim pesan. Isi notifikasi dibaca
     // dari Firestore oleh Worker, bukan dari request, jadi tidak bisa dipalsukan.
+    // /chat-aktif: halaman staf memberi tahu ada pesan baru di chat ini → dipindai pemantau chat (tanpa data lain)
+    if (request.method === 'POST' && url.pathname === '/chat-aktif') {
+      const body = await request.json().catch(() => null)
+      if (!body?.token || !/^[A-Za-z0-9_-]{6,80}$/.test(body.token)) return json({ error: 'token tidak valid' }, 400)
+      ctx.waitUntil(tandaiChatAktif(env, body.token).catch(e => console.error('chat-aktif', e)))
+      return json({ success: true })
+    }
     if (request.method === 'POST' && url.pathname === '/push-chat') {
       const body = await request.json().catch(() => null)
       if (!body?.token || !/^[A-Za-z0-9_-]{6,80}$/.test(body.token)) return json({ error: 'token tidak valid' }, 400)
@@ -238,6 +245,10 @@ export default {
 
   // ── Cron handler — jalan setiap hari 08.00 WITA ────────────────────────────
   async scheduled(event, env, ctx) {
+    if (event.cron === '*/5 * * * *') {
+      ctx.waitUntil(runChatMonitor(env).catch(err => console.error('Chat monitor error:', err)))
+      return
+    }
     ctx.waitUntil((async () => {
       const token = await getFirebaseToken(env)
       await runDeadlineCheck(env, token).catch(err => console.error('Deadline check error:', err))
@@ -2262,6 +2273,7 @@ async function handlePushChat(chatToken, env) {
   const st = await firestoreGet(pid, token, `push_state/${chatToken}`)
   if (st?.fields?.msgId?.stringValue === msgId) return   // sudah dikirim
   await firestoreSet(pid, token, `push_state/${chatToken}`, fsFields({ msgId, at: new Date() }))
+  await tandaiChatAktif(env, chatToken, token).catch(() => {})
 
   const info = await firestoreGet(pid, token, `public_order_info/${chatToken}`)
   const pi = info?.fields ? parseFields(info.fields) : null
@@ -2298,4 +2310,171 @@ async function kirimPush(env, target, data) {
     else galat = e.slice(0, 300)
   }))
   return { terkirim, gagal, dihapus, galat }
+}
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// PEMANTAU CHAT (cron tiap 5 menit) — waktu balas per admin, kata mencurigakan, pengingat bertingkat
+//   chat_status/{token}  : status per chat (menunggu?, sejak kapan, eskalasi, posisi pindai) — hanya Worker
+//   chat_respon/{auto}   : satu baris tiap kali customer dibalas (siapa, berapa detik)       — hanya Worker
+//   chat_flags/{token}_{msgId} : pesan staf mencurigakan (id sama dengan yang ditulis halaman → tidak dobel)
+//   settings/chat_monitor : { batasMenit (10), jamMulai (8), jamSelesai (21) } WITA — diatur Owner
+// ════════════════════════════════════════════════════════════════════════════
+const POLA_CURIGA = [
+  [/\b0\d{8,12}\b|\+62\s?\d{7,12}|\b62\d{8,12}\b/, 'Menyebut nomor HP'],
+  [/\b(wa|whatsapp)\s*(saya|aku|gue|gw|ku|sy|pribadi)\b/, 'Menyebut WA pribadi'],
+  [/\b(ig|instagram|telegram|tiktok|line)\s*(saya|aku|gue|gw|ku|sy)\b/, 'Menyebut medsos pribadi'],
+  [/\bhubungi\s*(saya|aku|gue|gw|langsung)\b/, 'Minta dihubungi langsung'],
+  [/\b(kontak|contact)\s*(saya|aku|pribadi|langsung)\b/, 'Menawarkan kontak pribadi'],
+  [/\bdi\s*luar\s*(sini|sana|platform|aplikasi|app|sistem|chat|toko)\b/, 'Ajak komunikasi di luar sistem'],
+  [/\b(lanjut|pindah|chat|diskusi|ngobrol)\s*(di\s*)?(luar|pribadi|personal|via\s*(wa|whatsapp|instagram|telegram|ig))\b/, 'Ajak chat di luar sistem'],
+  [/\blangsung\s*(aja|saja)\s*(ke\s*saya|ke\s*aku|sama\s*saya|sama\s*aku|hubungi|chat|wa)\b/, 'Ajakan bypass sistem'],
+  [/\b(gak|ga|nggak|tidak|tdk)\s*usah\s*lewat\s*(toko|sistem|app|aplikasi|admin)\b/, 'Ajakan bypass sistem'],
+  [/\btransfer\s*(ke\s*)?(rekening|rek|norek)\s*(saya|aku|ku|pribadi|sy)\b/, 'Arahan transfer ke rekening pribadi'],
+  [/\b(harga\s*khusus|diskon\s*pribadi|deal\s*sendiri|harga\s*beda|diskon\s*(khusus|tambahan|ekstra)\s*(buat|untuk|bagi))\b/, 'Menawarkan harga di luar sistem'],
+  [/\b(jualan|toko|olshop)\s*(sendiri|ku|aku|saya|gue)\b/, 'Promosi bisnis pribadi'],
+  [/\bnomor\s*(hp|handphone|telepon|wa|saya|ku|gue)\b/, 'Menyebut nomor pribadi'],
+  [/\b(cari|add|follow|dm)\s*(saya|aku|gue|gw)\b/, 'Minta di-follow / add akun pribadi'],
+]
+function cekCuriga(teks) {
+  const t = String(teks || '').toLowerCase()
+  for (const [re, alasan] of POLA_CURIGA) if (re.test(t)) return alasan
+  return null
+}
+
+async function tandaiChatAktif(env, chatToken, tokenFs) {
+  const pid = env.FIREBASE_PROJECT_ID, token = tokenFs || await getFirebaseToken(env)
+  // hanya chat yang memang ada (order / konsultasi)
+  const ada = await firestoreGet(pid, token, `chat_status/${chatToken}`)
+  if (!ada?.fields) {
+    const info = await firestoreGet(pid, token, `public_order_info/${chatToken}`)
+    const kons = info?.fields ? null : await firestoreGet(pid, token, `consultations/${chatToken}`)
+    if (!info?.fields && !kons?.fields) return
+    const f = parseFields((info || kons).fields)
+    let order = null
+    if (f.orderId) { const o = await firestoreGet(pid, token, `orders/${f.orderId}`); if (o?.fields) order = parseFields(o.fields) }
+    await firestoreSet(pid, token, `chat_status/${chatToken}`, fsFields({
+      token: chatToken, jenis: info?.fields ? 'order' : 'konsultasi', orderId: f.orderId || '', orderNumber: order?.orderNumber || f.orderNumber || '',
+      division: order?.division || f.division || '', lokasiId: order?.lokasiId || '', lokasiNama: order?.lokasiNama || '',
+      customerName: order?.customerName || f.customerName || '', menunggu: false, eskalasi: 0,
+      lastScanAt: new Date(Date.now() - 6 * 3600 * 1000), lastActivityAt: new Date(), dibuatAt: new Date(),
+    }))
+    return
+  }
+  await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/chat_status/${chatToken}?updateMask.fieldPaths=lastActivityAt`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: fsFields({ lastActivityAt: new Date() }) }),
+  })
+}
+
+async function firestorePatch(pid, token, path, obj) {
+  const mask = Object.keys(obj).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&')
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/${path}?${mask}`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: fsFields(obj) }),
+  })
+  if (!r.ok) throw new Error('patch ' + path + ': ' + (await r.text()).slice(0, 200))
+}
+// buat dokumen hanya kalau belum ada (tidak menimpa flag yang sudah ditinjau Owner)
+async function firestoreCreateOnce(pid, token, coll, id, obj) {
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/${coll}?documentId=${encodeURIComponent(id)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: fsFields(obj) }),
+  })
+  return r.ok
+}
+async function firestoreAdd(pid, token, coll, obj) {
+  await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/${coll}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: fsFields(obj) }),
+  })
+}
+const jamWita = d => (d.getUTCHours() + 8) % 24
+
+const tg = v => new Date(v && v.__type === 'timestamp' ? v.value : (v || 0))
+async function runChatMonitor(env, sekarang = new Date()) {
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const st = await firestoreGet(pid, token, 'settings/chat_monitor')
+  const cfg = { batasMenit: 10, jamMulai: 8, jamSelesai: 21, ...(st?.fields ? parseFields(st.fields) : {}) }
+  const semua = await firestoreListAll(pid, token, 'chat_status')
+  const now = sekarang.getTime()
+  const hasil = { dipindai: 0, dibalas: 0, flag: 0, eskalasi: 0 }
+  let tokensPush = null
+  const ambilTokens = async () => tokensPush || (tokensPush = await firestoreListAll(pid, token, 'push_tokens'))
+
+  for (const [id, c] of Object.entries(semua)) {
+    const aktif = c.lastActivityAt && tg(c.lastActivityAt) > tg(c.lastScanAt)
+    const ubah = {}
+    let menunggu = !!c.menunggu, sejak = c.menungguSejak ? tg(c.menungguSejak) : null, eskalasi = c.eskalasi || 0
+    if (aktif || menunggu) {
+      // pesan baru sejak pindai terakhir
+      const dari = tg(c.lastScanAt).toISOString()
+      const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/chat_messages/${id}:runQuery`, {
+        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'messages' }],
+          where: { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN', value: { timestampValue: dari } } },
+          orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }], limit: 200 } }),
+      })
+      const rows = r.ok ? (await r.json()).filter(x => x.document) : []
+      hasil.dipindai++
+      let terakhir = null
+      for (const row of rows) {
+        const d = row.document, m = parseFields(d.fields || {}), msgId = d.name.split('/').pop()
+        const at = new Date(d.fields.createdAt?.timestampValue || 0)
+        terakhir = at
+        if (m.senderRole === 'customer') {
+          if (!menunggu) { menunggu = true; sejak = at; eskalasi = 0 }
+          continue
+        }
+        if (m.type === 'progress' || m.type === 'system' || m.senderRole === 'system' || !m.senderId) continue
+        // pesan staf
+        ubah.lastStaffMsgAt = at; ubah.lastStaffUid = m.senderId || ''; ubah.lastStaffNama = m.senderName || ''
+        if (menunggu && sejak) {
+          await firestoreAdd(pid, token, 'chat_respon', {
+            token: id, jenis: c.jenis || '', orderId: c.orderId || '', orderNumber: c.orderNumber || '', division: c.division || '',
+            lokasiId: c.lokasiId || '', lokasiNama: c.lokasiNama || '', customerName: c.customerName || '',
+            staffUid: m.senderId || '', staffNama: m.senderName || '', staffRole: m.senderRole || '',
+            customerAt: sejak, balasAt: at, detik: Math.max(0, Math.round((at - sejak) / 1000)), bulan: new Date(at.getTime() + 8 * 3600e3).toISOString().slice(0, 7),
+          })
+          hasil.dibalas++
+          menunggu = false; sejak = null; eskalasi = 0
+        }
+        const alasan = m.type === 'text' || m.text ? cekCuriga(m.text) : null
+        if (alasan) {
+          const ok = await firestoreCreateOnce(pid, token, 'chat_flags', `${id}_${msgId}`, {
+            chatToken: id, orderId: c.orderId || null, orderNumber: c.orderNumber || '', staffId: m.senderId || '', staffName: m.senderName || '',
+            staffRole: m.senderRole || '', messageText: String(m.text || '').slice(0, 2000), flagReason: alasan, flagType: 'suspicious',
+            reviewed: false, sumber: 'server', createdAt: at,
+          })
+          if (ok) hasil.flag++
+        }
+      }
+      ubah.lastScanAt = terakhir && terakhir > tg(c.lastScanAt) ? terakhir : new Date(Math.max(tg(c.lastScanAt).getTime(), now - 60e3))
+    }
+    // pengingat bertingkat (hanya jam kerja WITA)
+    if (menunggu && sejak) {
+      // chat yang masuk di luar jam kerja dihitung mulai jam buka hari ini
+      const wita = new Date(now + 8 * 3600e3)
+      const buka = Date.UTC(wita.getUTCFullYear(), wita.getUTCMonth(), wita.getUTCDate(), cfg.jamMulai) - 8 * 3600e3
+      const menit = (now - Math.max(sejak.getTime(), buka)) / 60000, jam = jamWita(sekarang)
+      const jamKerja = jam >= cfg.jamMulai && jam < cfg.jamSelesai
+      const tahap = menit >= cfg.batasMenit * 3 ? 2 : menit >= cfg.batasMenit ? 1 : 0
+      if (jamKerja && tahap > eskalasi) {
+        const order = c.orderId ? { id: c.orderId, division: c.division, lokasiId: c.lokasiId } : null
+        const tk = Object.entries(await ambilTokens()).filter(([, t]) => tahap === 2 ? t.role === 'owner' : pushBolehLihat(t, order))
+        const lama = menit >= 120 ? `${Math.round(menit / 60)} jam` : `${Math.round(menit)} menit`
+        if (tk.length) await kirimPush(env, tk, {
+          title: tahap === 2 ? `🚨 ${lama} belum dibalas` : `⏰ Chat belum dibalas ${lama}`,
+          body: `${c.customerName || 'Customer'}${c.orderNumber ? ' · ' + c.orderNumber : c.jenis === 'konsultasi' ? ' · konsultasi' : ''}${sejak.getTime() < buka ? ' (masuk di luar jam kerja)' : ''}`,
+          url: c.orderId ? `https://adhiitmuh.github.io/custom-order-harmoni/order.html?id=${c.orderId}#chat` : 'https://adhiitmuh.github.io/custom-order-harmoni/inbox.html',
+          tag: 'ingat-' + id,
+        }).catch(() => {})
+        eskalasi = tahap; hasil.eskalasi++
+      }
+    }
+    if (menunggu !== !!c.menunggu) ubah.menunggu = menunggu
+    if (String(sejak ? sejak.toISOString() : '') !== String(c.menungguSejak ? tg(c.menungguSejak).toISOString() : '')) ubah.menungguSejak = sejak
+    if (eskalasi !== (c.eskalasi || 0)) ubah.eskalasi = eskalasi
+    if (Object.keys(ubah).length) await firestorePatch(pid, token, `chat_status/${id}`, ubah).catch(e => console.error(e.message))
+    // bersihkan chat yang sudah lama sepi
+    if (!menunggu && c.lastActivityAt && now - tg(c.lastActivityAt).getTime() > 45 * 864e5) await firestoreDeleteDoc(pid, token, `chat_status/${id}`)
+  }
+  return hasil
 }

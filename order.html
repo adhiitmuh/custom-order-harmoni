@@ -3473,7 +3473,7 @@
     input.value = ''
     const { flagged, reason } = detectSuspiciousMsg(text)
 
-    await addDoc(collection(db,'chat_messages',order.chatToken,'messages'), {
+    const _refPesan = await addDoc(collection(db,'chat_messages',order.chatToken,'messages'), {
       text, imageUrl: null, type: 'text',
       senderId: profile.id,
       senderName: profile.name,
@@ -3485,8 +3485,9 @@
     // Auto-notif customer via WA (Worker cek cooldown 4 jam sendiri)
     notifyCustomer('chat')
 
+    tandaiChatAktif(order.chatToken)
     if (flagged) {
-      addDoc(collection(db,'chat_flags'), {
+      setDoc(doc(db,'chat_flags', `${order.chatToken}_${_refPesan.id}`), {
         chatToken: order.chatToken,
         orderId,
         orderNumber: order.orderNumber || '',
@@ -3523,7 +3524,13 @@
       senderBranch: profile.branch || '',
       createdAt: Timestamp.now(),
     })
+    tandaiChatAktif(order.chatToken)
     input.value = ''
+  }
+  // Beri tahu pemantau chat (Worker) ada pesan staf baru → waktu balas & pemeriksaan kata dicatat server
+  function tandaiChatAktif(t) {
+    if (!t) return
+    fetch('https://harmoni-order-api.adhiitmuh.workers.dev/chat-aktif', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) }).catch(() => {})
   }
 
   // ===== INTERNAL CHAT =====

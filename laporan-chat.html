@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#034543">
+  <title>Laporan Chat — Harmoni</title>
+  <link rel="stylesheet" href="css/style.css?v=20261108a">
+  <style>
+    .lc-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+    .lc-stat { background:var(--white); border:1px solid rgba(3,69,67,.08); border-radius:12px; padding:14px; }
+    .lc-stat b { display:block; font-size:22px; color:var(--green); }
+    .lc-stat span { font-size:12px; color:rgba(3,69,67,.55); }
+    .lc-card { margin-bottom:16px; }
+    .lc-card h2 { font-size:15px; font-weight:800; margin-bottom:4px; }
+    .lc-card .sub { font-size:12px; color:rgba(3,69,67,.55); margin-bottom:12px; }
+    .lc-wrap { overflow-x:auto; }
+    .lc-tbl { width:100%; border-collapse:collapse; font-size:13px; min-width:560px; }
+    .lc-tbl th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:rgba(3,69,67,.55); padding:8px; border-bottom:1.5px solid rgba(3,69,67,.1); white-space:nowrap; }
+    .lc-tbl td { padding:8px; border-bottom:1px solid rgba(3,69,67,.06); vertical-align:top; }
+    .lc-tbl td.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .merah { color:#b91c1c; font-weight:700; } .kuning { color:#b45309; font-weight:700; } .hijau { color:#15803d; font-weight:700; }
+    .lc-pill { font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(3,69,67,.07); white-space:nowrap; }
+    .lc-set { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+    .lc-set label { font-size:12px; color:rgba(3,69,67,.6); display:flex; flex-direction:column; gap:4px; }
+    .lc-set input, .lc-set select { padding:7px 9px; border:1.5px solid rgba(3,69,67,.15); border-radius:8px; font:inherit; width:110px; }
+    .lc-set select { width:auto; min-width:170px; }
+    .kosong { padding:18px; text-align:center; color:rgba(3,69,67,.45); font-size:13px; }
+    @media (max-width:860px) { .lc-grid { grid-template-columns:repeat(2,1fr); } }
+  </style>
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Custom Order">
+</head>
+<body>
+<div class="layout">
+  <nav id="sidebar"></nav>
+  <main class="main">
+    <div style="margin-bottom:16px">
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;margin-top:4px">📊 Laporan Chat</h1>
+      <p style="font-size:13px;color:rgba(3,69,67,.55);margin-top:4px">Waktu balas tiap admin, chat yang belum dibalas, kata mencurigakan, dan customer yang chat tapi belum jadi order. Data dicatat otomatis oleh sistem setiap 5 menit dan tidak bisa diubah staf.</p>
+    </div>
+
+    <div class="lc-set" style="margin-bottom:14px">
+      <label>Bulan<select id="fBulan"></select></label>
+    </div>
+
+    <div class="lc-grid" id="ringkas"></div>
+
+    <div class="card lc-card">
+      <h2>⏳ Belum dibalas sekarang</h2>
+      <div class="sub">Customer yang menunggu balasan admin. Pengingat dikirim ke admin setelah <span class="bt">10</span> menit, dan ke Bapak setelah <span class="bt3">30</span> menit (jam kerja).</div>
+      <div class="lc-wrap" id="tunggu"><div class="kosong">Memuat…</div></div>
+    </div>
+
+    <div class="card lc-card">
+      <h2>⏱️ Waktu balas per admin</h2>
+      <div class="sub">Dihitung dari pesan customer pertama yang belum dibalas sampai balasan admin pertama.</div>
+      <div class="lc-wrap" id="perAdmin"><div class="kosong">Memuat…</div></div>
+      <div style="margin-top:14px;font-size:13px;font-weight:700">Balasan paling lama</div>
+      <div class="lc-wrap" id="terlama"></div>
+    </div>
+
+    <div class="card lc-card">
+      <h2>🔎 Chat tanpa order</h2>
+      <div class="sub">Konsultasi yang sudah chat tapi belum dijadikan order (lebih dari 2 hari). Perlu dicek: belum ditindaklanjuti, atau order diambil di luar sistem? Tanda "ada order atas nama sama" berarti kemungkinan sudah order lewat jalur lain di aplikasi.</div>
+      <div class="lc-wrap" id="tanpaOrder"><div class="kosong">Memuat…</div></div>
+    </div>
+
+    <div class="card lc-card">
+      <h2>⚙️ Pengaturan pengingat</h2>
+      <div class="sub">Berlaku untuk pengingat chat belum dibalas. Jam dalam WITA; di luar jam kerja tidak ada pengingat, dan waktu tunggu dihitung mulai jam buka.</div>
+      <div class="lc-set">
+        <label>Batas (menit)<input type="number" id="sBatas" min="3" max="120"></label>
+        <label>Jam buka<input type="number" id="sMulai" min="0" max="23"></label>
+        <label>Jam tutup<input type="number" id="sSelesai" min="1" max="24"></label>
+        <button class="btn btn-primary btn-sm" id="btnSimpanSet">Simpan</button>
+        <span id="infoSet" style="font-size:12px;color:rgba(3,69,67,.6)"></span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { db } from './js/config.js'
+  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { collection, query, where, getDocs, getDoc, setDoc, doc, onSnapshot, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+  import { esc } from './js/utils.js'
+
+  const tgl = v => v?.toDate ? v.toDate() : v ? new Date(v) : null
+  const durasi = dtk => { if (dtk == null || isNaN(dtk)) return '—'; const m = dtk / 60; if (m < 1) return Math.round(dtk) + ' dtk'; if (m < 120) return Math.round(m) + ' mnt'; if (m < 2880) return (m / 60).toFixed(1).replace('.', ',') + ' jam'; return Math.round(m / 1440) + ' hari' }
+  const fmtTgl = d => d ? d.toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' }) : '—'
+  const bulanIni = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7)
+  const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2 }
+  const linkChat = c => c.orderId ? `order.html?id=${encodeURIComponent(c.orderId)}#chat` : 'inbox.html'
+  let cfg = { batasMenit: 10, jamMulai: 8, jamSelesai: 21 }
+
+  requireAuth(async (profile) => {
+    if (profile.role !== 'owner') { location.href = 'orders.html'; return }
+    await dataAuthReady
+    const sel = document.getElementById('fBulan')
+    const now = new Date(Date.now() + 8 * 3600e3)
+    for (let i = 0; i < 12; i++) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); const v = d.toISOString().slice(0, 7); sel.insertAdjacentHTML('beforeend', `<option value="${v}">${d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</option>`) }
+    sel.value = bulanIni()
+    sel.addEventListener('change', muatBulan)
+
+    try { const s = await getDoc(doc(db, 'settings', 'chat_monitor')); if (s.exists()) cfg = { ...cfg, ...s.data() } } catch {}
+    document.getElementById('sBatas').value = cfg.batasMenit; document.getElementById('sMulai').value = cfg.jamMulai; document.getElementById('sSelesai').value = cfg.jamSelesai
+    document.querySelectorAll('.bt').forEach(e => e.textContent = cfg.batasMenit); document.querySelectorAll('.bt3').forEach(e => e.textContent = cfg.batasMenit * 3)
+    document.getElementById('btnSimpanSet').addEventListener('click', async () => {
+      const b = +document.getElementById('sBatas').value, m = +document.getElementById('sMulai').value, s = +document.getElementById('sSelesai').value
+      const info = document.getElementById('infoSet')
+      if (!(b >= 3 && b <= 120) || !(m >= 0 && m < s && s <= 24)) { info.textContent = '⚠️ Angka tidak valid'; return }
+      try { await setDoc(doc(db, 'settings', 'chat_monitor'), { batasMenit: b, jamMulai: m, jamSelesai: s, diubahAt: Timestamp.now() }); cfg = { batasMenit: b, jamMulai: m, jamSelesai: s }; info.textContent = '✅ Tersimpan'; muatBulan() }
+      catch (e) { info.textContent = '⚠️ Gagal: ' + e.message }
+    })
+
+    onSnapshot(query(collection(db, 'chat_status'), where('menunggu', '==', true)), snap => renderTunggu(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      e => { document.getElementById('tunggu').innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>` })
+    muatBulan()
+  })
+
+  let _nTunggu = 0
+  function renderTunggu(list) {
+    _nTunggu = list.length
+    list.sort((a, b) => (tgl(a.menungguSejak) || 0) - (tgl(b.menungguSejak) || 0))
+    const el = document.getElementById('tunggu')
+    if (!list.length) { el.innerHTML = '<div class="kosong">✅ Tidak ada chat yang menunggu balasan.</div>'; renderRingkas(); return }
+    el.innerHTML = `<table class="lc-tbl"><thead><tr><th>Customer</th><th>Order</th><th>Lokasi</th><th>Menunggu sejak</th><th style="text-align:right">Lama</th><th></th></tr></thead><tbody>${list.map(c => {
+      const dtk = (Date.now() - (tgl(c.menungguSejak) || Date.now())) / 1000, kls = dtk > cfg.batasMenit * 180 ? 'merah' : dtk > cfg.batasMenit * 60 ? 'kuning' : ''
+      return `<tr><td>${esc(c.customerName || '—')}</td><td>${c.orderNumber ? esc(c.orderNumber) : '<span class="lc-pill">konsultasi</span>'}</td><td>${esc(c.lokasiNama || '—')}</td><td>${fmtTgl(tgl(c.menungguSejak))}</td><td class="n ${kls}">${durasi(dtk)}</td><td><a href="${linkChat(c)}" class="btn btn-ghost btn-sm">Buka</a></td></tr>`
+    }).join('')}</tbody></table>`
+    renderRingkas()
+  }
+
+  let _bulan = { respon: [], flags: [] }
+  async function muatBulan() {
+    const b = document.getElementById('fBulan').value
+    const [y, m] = b.split('-').map(Number)
+    const awal = new Date(Date.UTC(y, m - 1, 1) - 8 * 3600e3), akhir = new Date(Date.UTC(y, m, 1) - 8 * 3600e3)
+    try {
+      const [r, f] = await Promise.all([
+        getDocs(query(collection(db, 'chat_respon'), where('bulan', '==', b))),
+        getDocs(query(collection(db, 'chat_flags'), where('createdAt', '>=', Timestamp.fromDate(awal)), where('createdAt', '<', Timestamp.fromDate(akhir)))),
+      ])
+      _bulan = { respon: r.docs.map(d => d.data()), flags: f.docs.map(d => d.data()) }
+    } catch (e) { document.getElementById('perAdmin').innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>`; return }
+    renderAdmin(); renderRingkas(); muatTanpaOrder(awal, akhir)
+  }
+
+  function renderAdmin() {
+    const per = {}
+    for (const r of _bulan.respon) { const k = r.staffUid || r.staffNama; (per[k] ||= { nama: r.staffNama || '—', role: r.staffRole || '', dtk: [], flag: 0 }).dtk.push(+r.detik || 0) }
+    for (const f of _bulan.flags) { const k = f.staffId || f.staffName; (per[k] ||= { nama: f.staffName || '—', role: f.staffRole || '', dtk: [], flag: 0 }).flag++ }
+    const rows = Object.values(per).sort((a, b) => b.dtk.length - a.dtk.length)
+    const batas = cfg.batasMenit * 60
+    document.getElementById('perAdmin').innerHTML = rows.length ? `<table class="lc-tbl"><thead><tr><th>Admin</th><th style="text-align:right">Chat dibalas</th><th style="text-align:right">Rata-rata</th><th style="text-align:right">Median</th><th style="text-align:right">≤ ${cfg.batasMenit} mnt</th><th style="text-align:right">&gt; ${cfg.batasMenit * 3} mnt</th><th style="text-align:right">Terlama</th><th style="text-align:right">🚩 Mencurigakan</th></tr></thead><tbody>${rows.map(a => {
+      const n = a.dtk.length, rata = n ? a.dtk.reduce((x, y) => x + y, 0) / n : null, cepat = n ? Math.round(a.dtk.filter(d => d <= batas).length / n * 100) : null, lambat = a.dtk.filter(d => d > batas * 3).length
+      return `<tr><td><b>${esc(a.nama)}</b> <span class="lc-pill">${esc(a.role)}</span></td><td class="n">${n}</td><td class="n ${rata > batas * 3 ? 'merah' : rata > batas ? 'kuning' : n ? 'hijau' : ''}">${durasi(rata)}</td><td class="n">${durasi(median(a.dtk))}</td><td class="n">${cepat == null ? '—' : cepat + '%'}</td><td class="n ${lambat ? 'merah' : ''}">${lambat}</td><td class="n">${durasi(n ? Math.max(...a.dtk) : null)}</td><td class="n ${a.flag ? 'merah' : ''}">${a.flag ? `<a href="audit-chat.html" class="merah">${a.flag}</a>` : 0}</td></tr>`
+    }).join('')}</tbody></table>` : '<div class="kosong">Belum ada data bulan ini. Pencatatan dimulai sejak fitur ini aktif.</div>'
+    const lama = [..._bulan.respon].sort((a, b) => (+b.detik) - (+a.detik)).slice(0, 10)
+    document.getElementById('terlama').innerHTML = lama.length ? `<table class="lc-tbl"><thead><tr><th>Customer</th><th>Order</th><th>Admin</th><th>Customer chat</th><th style="text-align:right">Dibalas setelah</th><th></th></tr></thead><tbody>${lama.map(r => `<tr><td>${esc(r.customerName || '—')}</td><td>${r.orderNumber ? esc(r.orderNumber) : '<span class="lc-pill">konsultasi</span>'}</td><td>${esc(r.staffNama || '—')}</td><td>${fmtTgl(tgl(r.customerAt))}</td><td class="n ${+r.detik > batas * 3 ? 'merah' : +r.detik > batas ? 'kuning' : ''}">${durasi(+r.detik)}</td><td><a href="${linkChat(r)}" class="btn btn-ghost btn-sm">Buka</a></td></tr>`).join('')}</tbody></table>` : ''
+  }
+
+  let _nTanpa = 0
+  async function muatTanpaOrder(awal, akhir) {
+    const el = document.getElementById('tanpaOrder')
+    try {
+      const snap = await getDocs(query(collection(db, 'consultations'), where('createdAt', '>=', Timestamp.fromDate(awal)), where('createdAt', '<', Timestamp.fromDate(akhir))))
+      const duaHari = Date.now() - 2 * 864e5
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.status !== 'converted' && !c.orderId && (tgl(c.createdAt) || 0) < duaHari)
+      const status = {}
+      await Promise.all(list.map(async c => {
+        try { const s = await getDoc(doc(db, 'chat_status', c.id)); if (s.exists()) status[c.id] = s.data() } catch {}
+        try { const o = await getDocs(query(collection(db, 'orders'), where('customerName', '==', String(c.customerName || '').trim().toUpperCase()))); c._orderSama = o.docs.map(d => d.data().orderNumber).filter(Boolean) } catch { c._orderSama = [] }
+      }))
+      _nTanpa = list.filter(c => !c._orderSama.length).length
+      list.sort((a, b) => (tgl(b.lastMessageAt) || 0) - (tgl(a.lastMessageAt) || 0))
+      el.innerHTML = list.length ? `<table class="lc-tbl"><thead><tr><th>Customer</th><th>Mulai chat</th><th>Pesan terakhir</th><th>Admin terakhir</th><th>Keterangan</th><th></th></tr></thead><tbody>${list.map(c => {
+        const s = status[c.id] || {}
+        return `<tr><td><b>${esc(c.customerName || '—')}</b></td><td>${fmtTgl(tgl(c.createdAt))}</td><td style="max-width:260px">${esc(String(c.lastMessage || '').slice(0, 80))}<br><span style="font-size:11px;color:rgba(3,69,67,.5)">${fmtTgl(tgl(c.lastMessageAt))}</span></td><td>${esc(s.lastStaffNama || '—')}</td><td>${c._orderSama.length ? `<span class="hijau">ada order atas nama sama: ${esc(c._orderSama.slice(0, 3).join(', '))}</span>` : '<span class="merah">belum ada order</span>'}</td><td><a href="inbox.html" class="btn btn-ghost btn-sm">Inbox</a></td></tr>`
+      }).join('')}</tbody></table>` : '<div class="kosong">✅ Semua konsultasi bulan ini sudah jadi order (atau masih kurang dari 2 hari).</div>'
+    } catch (e) { el.innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>` }
+    renderRingkas()
+  }
+
+  function renderRingkas() {
+    const r = _bulan.respon.map(x => +x.detik || 0), batas = cfg.batasMenit * 60
+    const rata = r.length ? r.reduce((a, b) => a + b, 0) / r.length : null
+    document.getElementById('ringkas').innerHTML = [
+      [_nTunggu, 'Menunggu balasan sekarang', _nTunggu ? 'merah' : 'hijau'],
+      [durasi(rata), 'Rata-rata waktu balas', rata > batas ? 'kuning' : ''],
+      [_bulan.flags.length, 'Pesan mencurigakan', _bulan.flags.length ? 'merah' : ''],
+      [_nTanpa, 'Konsultasi tanpa order', _nTanpa ? 'kuning' : ''],
+    ].map(([v, l, k]) => `<div class="lc-stat"><b class="${k}">${v}</b><span>${l}</span></div>`).join('')
+  }
+</script>
+</body>
+</html>

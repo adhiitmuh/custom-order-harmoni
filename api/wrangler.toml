@@ -3,7 +3,8 @@ main = "create-order.js"
 compatibility_date = "2024-01-01"
 
 [triggers]
-crons = ["0 0 * * *"]
+crons = ["0 0 * * *", "*/5 * * * *"]
+# */5 → pemantau chat (waktu balas, kata mencurigakan, pengingat chat belum dibalas)
 # 0 0 * * * → setiap hari jam 08.00 WITA (00:00 UTC)
 # Deadline reminder setiap hari, backup otomatis setiap Minggu (dicek via getDay() di kode)
 

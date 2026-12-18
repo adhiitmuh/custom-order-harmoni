@@ -243,7 +243,7 @@ import { db, auth, storage } from './js/config.js'
 import { requireAuth, dataAuthReady, getProfile } from './js/auth.js'
 import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
 import {
-  collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, Timestamp
+  collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, setDoc, Timestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
 import { timeAgo, DIVISION_META, DIVISIONS, hasContactInfo, detectSuspiciousMsg } from './js/utils.js'
 import { compressImage } from './js/image.js'
@@ -629,7 +629,7 @@ window.sendReply = async function() {
       // Consultation: write directly to Firestore (no Worker needed)
       const { flagged, reason } = detectSuspiciousMsg(msg)
       const token = thread.token || activeThreadId
-      await addDoc(collection(db, 'chat_messages', token, 'messages'), {
+      const _refPesan = await addDoc(collection(db, 'chat_messages', token, 'messages'), {
         text: msg, imageUrl, type: imageUrl ? 'image' : 'text',
         senderId: profile?.id || '', senderName: profile?.name || '',
         senderRole: profile?.role || 'admin', senderBranch: profile?.branch || '',
@@ -638,8 +638,9 @@ window.sendReply = async function() {
       updateDoc(doc(db, 'consultations', activeThreadId), {
         lastMessage: imageUrl && !msg ? '📷 Foto' : msg, lastMessageAt: Timestamp.now(),
       }).catch(() => {})
+      fetch('https://harmoni-order-api.adhiitmuh.workers.dev/chat-aktif', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) }).catch(() => {})
       if (flagged && msg) {
-        addDoc(collection(db, 'chat_flags'), {
+        setDoc(doc(db, 'chat_flags', `${token}_${_refPesan.id}`), {
           chatToken: token, orderId: null, orderNumber: '',
           staffId: profile?.id || '', staffName: profile?.name || '', staffRole: profile?.role || '',
           messageText: msg, flagReason: reason,

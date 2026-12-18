@@ -418,6 +418,9 @@ export function renderSidebar(profile) {
       ${profile.role === 'owner' ? `
       <a href="audit-chat.html" class="sidebar-link ${page==='audit-chat.html'?'active':''}">
         <span class="icon">🚩</span>Audit Chat
+      </a>
+      <a href="laporan-chat.html" class="sidebar-link ${page==='laporan-chat.html'?'active':''}">
+        <span class="icon">📊</span>Laporan Chat
       </a>` : ''}
     </div>` : ''}
 
