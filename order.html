@@ -129,12 +129,15 @@
     }).catch(() => {})
   }
 
+  // Link chat customer selalu ditaruh PALING ATAS pesan WA supaya customer tahu bisa chat lewat link ini
+  const blokChatWa = url => url ? `💬 *CHAT ADMIN & PANTAU PESANAN DI SINI* 👇\n${url}\n_Tanya admin, kirim revisi desain & cek progres langsung dari link ini._` : ''
+
   // Tombol manual — bypass cooldown, force-send notif
   // Tombol 🔔 Notif: buka WhatsApp ke customer berisi link chat (tidak ada WA otomatis)
   window.notifyCustomerManual = function() {
     if (!order?.customerContact) { alert('Nomor WA customer belum ada'); return }
     const chatUrl = order.chatToken ? `https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${order.chatToken}` : ''
-    const pesan = `Halo Kak ${order.customerName || ''} 👋\nAda kabar terbaru untuk pesanan *${order.orderNumber}*.${chatUrl ? `\nSilakan cek di sini: ${chatUrl}` : ''}\n\nTerima kasih 🙏 — Harmoni`
+    const pesan = `${chatUrl ? blokChatWa(chatUrl) + '\n\n' : ''}Halo Kak ${order.customerName || ''} 👋\nAda kabar terbaru untuk pesanan *${order.orderNumber}*. Silakan cek lewat link di atas.\n\nTerima kasih 🙏 — Harmoni`
     const no = String(order.customerContact).replace(/\D/g, '').replace(/^0/, '62')
     window.open(`https://api.whatsapp.com/send?phone=${no}&text=${encodeURIComponent(pesan)}`, '_blank')
   }
@@ -1315,6 +1318,12 @@
           </div>
         </div>
         <div style="padding:28px 36px">
+          ${order.chatToken ? `
+          <a href="https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${order.chatToken}" target="_blank" rel="noopener" style="display:block;text-decoration:none;background:#ecfdf5;border:2px solid #10b981;border-radius:12px;padding:12px 16px;margin-bottom:20px;color:#065f46">
+            <div style="font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.01em">💬 Chat admin &amp; pantau pesanan di sini</div>
+            <div style="font-size:11px;margin:3px 0 6px;color:#047857">Tanya admin, kirim revisi desain &amp; cek progres langsung dari link ini.</div>
+            <div style="font-family:monospace;font-size:11px;font-weight:700;color:var(--green);word-break:break-all">https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${order.chatToken}</div>
+          </a>` : ''}
           <div style="display:flex;align-items:center;gap:12px;padding-bottom:18px;border-bottom:1px solid rgba(3,69,67,.08);margin-bottom:22px">
             <span style="font-size:26px">${meta.icon||''}</span>
             <div><div style="font-weight:700;font-size:14px">${meta.label||''}</div><div style="font-size:11px;color:rgba(3,69,67,.5)">${STATUS_LABEL[order.status]}</div></div>
@@ -1367,13 +1376,6 @@
           ${isPaid ? `<div style="background:rgba(5,150,105,.07);border:1.5px solid rgba(5,150,105,.2);border-radius:10px;padding:12px;text-align:center;font-weight:700;font-size:13px;color:#065f46;margin-bottom:22px">✅ LUNAS</div>` : ''}
           ${renderPaymentInfoBlock(order, sisa, isPaid)}
           <!-- Modal/profit sengaja tidak ditampilkan di invoice (sering di-screenshot ke customer) -->
-          ${order.chatToken ? `
-          <div style="background:var(--beige-soft);border-radius:12px;padding:14px 18px;margin-bottom:18px;text-align:center">
-            <p style="font-size:11px;color:rgba(3,69,67,.5);margin-bottom:6px">Pantau progress & diskusi desain pesanan Anda:</p>
-            <p style="font-family:monospace;font-size:11px;font-weight:700;color:var(--green);word-break:break-all">
-              https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${order.chatToken}
-            </p>
-          </div>` : ''}
           <div style="border-top:1px solid rgba(3,69,67,.08);padding-top:18px;text-align:center">
             <p style="font-size:11px;color:#92400e;margin-bottom:8px;border:1.5px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 10px;text-align:left;font-weight:800;text-transform:uppercase;line-height:1.45">📌 KETENTUAN: MOHON PERIKSA KEMBALI DESAIN, NAMA, UKURAN &amp; JUMLAH SEBELUM KONFIRMASI. ${PESAN_KUNCI.toUpperCase()}</p>
             <p style="font-size:12px;color:rgba(3,69,67,.6)">Terima kasih telah mempercayakan pesanan Anda kepada <strong>Harmoni</strong></p>
@@ -3245,10 +3247,10 @@
     const chatUrl = order.chatToken ? `https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${order.chatToken}` : ''
     const kalimat = { 'in-progress': 'sedang kami kerjakan 🧵', 'quality-check': 'sedang dalam pengecekan kualitas (QC) 🔍', done: 'sudah SELESAI dan siap diambil/dikirim ✅', delivered: 'sudah dikirim/diserahkan 📦' }[status] || STATUS_LABEL[status]
     const sisa = (order.totalPrice || 0) - (order.depositPaid || 0)
-    const pesan = [`Halo Kak ${order.customerName || ''} 👋`, ``, `Pesanan *${order.orderNumber}* ${kalimat}.`,
+    const pesan = [chatUrl ? blokChatWa(chatUrl) + '\n' : '', `Halo Kak ${order.customerName || ''} 👋`, ``, `Pesanan *${order.orderNumber}* ${kalimat}.`,
       status === 'in-progress' ? `\n📌 *PESANAN SUDAH MASUK PRODUKSI — DESAIN, NAMA, UKURAN & JUMLAH TIDAK DAPAT DIUBAH LAGI (SESUAI KESEPAKATAN AWAL).*` : '',
       status === 'done' && sisa > 0 ? `\nSisa pembayaran: *${fmtCurrency(sisa)}*` : '',
-      chatUrl ? `\nPantau progres & diskusi: ${chatUrl}` : '', ``, `Terima kasih 🙏 — Harmoni`].filter(x => x !== '').join('\n')
+      ``, `Terima kasih 🙏 — Harmoni`].filter(x => x !== '').join('\n')
     const no = String(order.customerContact || '').replace(/\D/g, '').replace(/^0/, '62')
     document.getElementById('waToast')?.remove()
     const t = document.createElement('div'); t.id = 'waToast'
@@ -4063,6 +4065,7 @@
       }
     }
     return [
+      chatUrl ? blokChatWa(chatUrl) + '\n' : '',
       `*INVOICE HARMONI*`, ``,
       `No. Order: *${order.orderNumber}*`,
       `Divisi: ${DIVISION_META[order.division]?.label}`,
@@ -4079,8 +4082,6 @@
       order.notes ? `Catatan: ${order.notes}\n` : '',
       `Progress: ${order.progressPercentage||0}%`, ``,
       isPaid ? `✅ Status Pembayaran: LUNAS` : `⚠ Mohon segera melunasi sisa pembayaran`, ``,
-      chatUrl ? `📱 *Pantau progress & diskusi desain pesanan Anda:*\n${chatUrl}` : '',
-      ``,
       `📌 *MOHON PERIKSA KEMBALI DESAIN, NAMA, UKURAN & JUMLAH. ${PESAN_KUNCI.toUpperCase()}*`, ``,
       `Terima kasih telah mempercayakan pesanan Anda kepada *Harmoni* 🙏`,
     ].filter(Boolean).join('\n')

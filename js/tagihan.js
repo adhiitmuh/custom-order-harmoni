@@ -47,7 +47,7 @@ export function statusTagihan(o, hariIni = tglLokal()) {
 export function pesanTagihan(o, { rekening = '', chatUrl = '' } = {}) {
   const rp = n => 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID')
   const sisa = (Number(o.totalPrice) || 0) - (Number(o.depositPaid) || 0)
-  return `Halo Kak *${o.customerName || ''}* 🙏\n\nKami dari *Harmoni* ingin konfirmasi pembayaran pesanan *${o.orderNumber || ''}*:\n• Total: ${rp(o.totalPrice)}\n• Sudah dibayar: ${rp(o.depositPaid)}\n• *Sisa: ${rp(sisa)}*\n\nApakah Kakak sudah melakukan pembayaran? Bila sudah, mohon kirimkan bukti transfernya ya Kak, supaya kami cek.${rekening ? `\n\nPembayaran bisa ke:\n${rekening}` : ''}${chatUrl ? `\n\nPantau pesanan: ${chatUrl}` : ''}\n\nTerima kasih 🙏\n_Harmoni · Makassar_`
+  return `${chatUrl ? `💬 *CHAT ADMIN & PANTAU PESANAN DI SINI* 👇\n${chatUrl}\n_Tanya admin, kirim revisi desain & cek progres langsung dari link ini._\n\n` : ''}Halo Kak *${o.customerName || ''}* 🙏\n\nKami dari *Harmoni* ingin konfirmasi pembayaran pesanan *${o.orderNumber || ''}*:\n• Total: ${rp(o.totalPrice)}\n• Sudah dibayar: ${rp(o.depositPaid)}\n• *Sisa: ${rp(sisa)}*\n\nApakah Kakak sudah melakukan pembayaran? Bila sudah, mohon kirimkan bukti transfernya ya Kak, supaya kami cek.${rekening ? `\n\nPembayaran bisa ke:\n${rekening}` : ''}\n\nTerima kasih 🙏\n_Harmoni · Makassar_`
 }
 export function linkWaCustomer(kontak, pesan) {
   const no = String(kontak || '').replace(/\D/g, '').replace(/^0/, '62')
