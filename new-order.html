@@ -274,6 +274,7 @@
   import { hitungNama } from './js/namaPapan.js?v=20261112d'
   import { db, storage } from './js/config.js'
   import { requireAuth, getProfile, dataAuthReady, getActiveDivisions, divisiSaya } from './js/auth.js'
+  import { orderMilikDivisi } from './js/jalurChat.js?v=20261219b'
   import { collection, doc, setDoc, runTransaction, getDocs, addDoc, where, query, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { compressImage } from './js/image.js'
   import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -1583,6 +1584,7 @@
           lokasiId: selectedLokasi?.id || '',
           lokasiNama: selectedLokasi?.nama || '',
           lokasiTipe: selectedLokasi?.tipe || '',
+          milikDivisi: orderMilikDivisi({ division: selectedDiv, lokasiId: selectedLokasi?.id || '' }, selectedLokasi ? { [selectedLokasi.id]: selectedLokasi } : {}, Object.fromEntries((_activeDivisions || []).map(d => [d.key, d]))),
           produksiUnit: (_activeDivisions||[]).find(d=>d.key===selectedDiv)?.produksiUnit || PRODUKSI_UNIT[selectedDiv] || '',
           createdBy: profile.id,
           createdByName: profile.name,

@@ -78,6 +78,7 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 - Lewat **pusat**: divisi dengan `divisions.chatPusatKeDivisi` (default jersey, konveksi, sablon, medali-pin, pin-fiber; diatur di Kelola Divisi) → admin divisi; lainnya (mis. papan-nama) → CS pusat.
 - Lewat **cabang milik pemilik divisi** (`lokasi.divisiPemilik` = divisi itu, atau nama `pemilik` kedua divisi sama) → admin divisi. **Cabang milik orang lain** → CS/Kepala Cabang lokasi itu (margin cabang).
 - Admin divisi = role `divisi` pemilik divisi itu, atau CS merangkap divisi itu. Owner selalu boleh.
+- `order.milikDivisi` (diisi saat order dibuat di new-order & Worker; dihitung ulang saat Owner pindah divisi; hanya Owner bisa ubah — rules): order yang jalurnya ke admin divisi = **milik pemilik divisi**. Laporan: dihitung internal (tanpa kewajiban modal) & dipisah dari omzet lokasi. Kewajiban Antar Pemilik: bila uang diterima pihak lain, **seluruh** pembayaran wajib diteruskan ke pemilik divisi. Order lama (tanpa field) tidak berubah.
 - order.html: banner "Yang membalas customer", kolom balas disembunyikan bagi yang bukan penjawab; inbox.html: konsultasi berdivisi ikut aturan pusat. Push & pengingat hanya ke penjawab (+Owner). Balasan di luar jalur → `chat_flags/{token}_{msgId}_jalur`.
 
 ## Pemantau chat (cron Worker `*/5 * * * *`, `runChatMonitor`)

@@ -297,6 +297,7 @@ async function handleCreateOrder(request, env, token) {
     notes:                { stringValue: notes },
     designFiles:          { arrayValue: { values: [] } },
     chatToken:            { stringValue: chatToken },
+    milikDivisi:          { booleanValue: jalurChatW(division, '', await konteksJalur(projectId, token)).ke === 'divisi' },
     sumberOrder:          { stringValue: sumberOrder },
     agentSessionId:       { stringValue: agentSessionId },
     priceApprovalStatus:  { stringValue: 'pending' },
@@ -1033,6 +1034,7 @@ async function handleCreateOrderFromChat(request, env) {
     lokasiId:            { stringValue: '' },
     lokasiNama:          { stringValue: '' },
     lokasiTipe:          { stringValue: '' },
+    milikDivisi:         { booleanValue: jalurChatW(division, '', await konteksJalur(projectId, token)).ke === 'divisi' },
     // Order dari Inbox belum punya rincian item → harga wajib disetujui Owner sebelum produksi
     priceApprovalStatus: { stringValue: 'pending' },
     priceApprovalTier:   { stringValue: 'admin' },

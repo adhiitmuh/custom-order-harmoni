@@ -55,3 +55,10 @@ export function bolehBalasCustomer(profile, jalur) {
   return (profile.role === 'cs' && diPusat && !csRangkapDivisi(profile).length)
     || (profile.role === 'manager' && diPusat)
 }
+
+// Order "milik pemilik divisi" (keputusan Owner Des 2026): order yang jalurnya langsung ke admin divisi
+// (lewat pusat untuk divisi "langsung ke divisi", atau lewat cabang milik pemilik divisi) — omzet & untung
+// milik pemilik divisi, bukan lokasi pusat. Dicatat sebagai order.milikDivisi saat order dibuat.
+export function orderMilikDivisi(o, lokMap, divMap) {
+  return jalurChat(o, lokMap, divMap).ke === 'divisi'
+}

@@ -680,8 +680,10 @@
     // Per divisi: pisah internal vs eksternal
     const divData = activeDivisions.map(d => {
       const divOrders     = orders.filter(o => o.division === d)
-      const eksternalOrders = divOrders.filter(o => lokasiDivMap[o.lokasiId] !== d)
-      const internalOrders  = divOrders.filter(o => lokasiDivMap[o.lokasiId] === d)
+      // internal = lokasi milik divisi itu, atau order "milik pemilik divisi" (order.milikDivisi)
+      const isInternal      = o => lokasiDivMap[o.lokasiId] === d || o.milikDivisi === true
+      const eksternalOrders = divOrders.filter(o => !isInternal(o))
+      const internalOrders  = divOrders.filter(isInternal)
       const withModal       = eksternalOrders.filter(o => o.hargaModal > 0)
       const totalModal      = withModal.reduce((s,o) => s + (o.hargaModal||0), 0)
       const tanpaModal      = eksternalOrders.length - withModal.length
@@ -804,12 +806,14 @@
 
     const lokasiMap = new Map()
     for (const o of orders) {
-      if (!o.lokasiId) continue
-      if (!lokasiMap.has(o.lokasiId)) {
-        const meta = lokasiList.find(l => l.id === o.lokasiId) || {}
-        lokasiMap.set(o.lokasiId, {
-          nama: o.lokasiNama || meta.nama || o.lokasiId,
-          tipe: o.lokasiTipe || meta.tipe || 'titik',
+      if (!o.lokasiId && !o.milikDivisi) continue
+      // Order milik pemilik divisi dipisah dari omzet lokasi (bukan untung lokasi)
+      const kunciLok = o.milikDivisi ? '__milik_divisi__' : o.lokasiId
+      if (!lokasiMap.has(kunciLok)) {
+        const meta = o.milikDivisi ? {} : (lokasiList.find(l => l.id === o.lokasiId) || {})
+        lokasiMap.set(kunciLok, {
+          nama: o.milikDivisi ? '🏷️ Milik pemilik divisi (langsung ke divisi)' : (o.lokasiNama || meta.nama || o.lokasiId),
+          tipe: o.milikDivisi ? 'divisi' : (o.lokasiTipe || meta.tipe || 'titik'),
           komisiPersen: meta.komisiPersen ?? 15,
           count: 0,
           totalOmzet: 0,
@@ -817,7 +821,7 @@
           divisionBreakdown: {},
         })
       }
-      const e = lokasiMap.get(o.lokasiId)
+      const e = lokasiMap.get(kunciLok)
       e.count++
       e.totalOmzet += o.totalPrice || 0
       const pm = o.paymentMethod || 'belum_dipilih'

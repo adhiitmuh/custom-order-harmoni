@@ -80,7 +80,7 @@ service cloud.firestore {
           && approvalSahUbah()
           && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['paymentVerifiedAt', 'paymentVerifiedBy', 'paymentVerifiedAmount',
-                       'tailorPayments', 'tailorPaid', 'tailorPaidBy', 'tailorPaidAt'])))
+                       'tailorPayments', 'tailorPaid', 'tailorPaidBy', 'tailorPaidAt', 'milikDivisi'])))
         || (isAuth()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['unreadCustomerChat', 'lastCustomerMsgAt', 'unreadSupplierChat', 'progressPercentage', 'updatedAt'])));

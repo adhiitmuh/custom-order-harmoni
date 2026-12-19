@@ -140,7 +140,8 @@
       const dari = penerima(p)
       if (norm(dari.nama) === norm(ke)) return
       const total = Number(o.totalPrice) || 0, modal = Number(o.hargaModal) || 0
-      const rasio = total > 0 && modal > 0 ? Math.min(1, modal / total) : null
+      // Order milik pemilik divisi: seluruh pembayaran hak pemilik divisi (bukan hanya modal)
+      const rasio = o.milikDivisi === true ? 1 : total > 0 && modal > 0 ? Math.min(1, modal / total) : null
       semuaBaris.push({ p, dari: dari.nama, lewat: dari.lewat, ke, rasio, modal: rasio == null ? 0 : Math.round((Number(p.jumlah) || 0) * rasio) })
     })
     baris = semuaBaris.filter(b => (b.p.tgl || '').startsWith(bln))
@@ -193,7 +194,7 @@
     document.getElementById('rincian').innerHTML = baris.length ? `<table class="kp"><thead><tr><th>Tgl</th><th>Order</th><th>Divisi</th><th>Diterima lewat</th><th>Dari → Ke</th><th class="r">Dibayar</th><th class="r">Modal</th></tr></thead><tbody>
       ${baris.sort((a, b) => a.p.tgl.localeCompare(b.p.tgl)).map(b => `<tr><td>${esc(b.p.tgl)}</td><td><a href="order.html?id=${esc(b.p.orderId)}" style="color:var(--green);font-weight:700;text-decoration:none">${esc(b.p.orderNumber || b.p.orderId)}</a><div style="font-size:11px;color:rgba(3,69,67,.5)">${esc(b.p.customerName || '')}</div></td>
         <td>${esc(namaDiv(b.p.division))}</td><td style="font-size:12px">${esc(b.lewat)}</td><td style="font-size:12px">${esc(b.dari)} → ${esc(b.ke)}</td>
-        <td class="r">${rp(b.p.jumlah)}</td><td class="r">${b.rasio == null ? '<span style="color:#b45309">⚠ modal belum diisi</span>' : rp(b.modal)}</td></tr>`).join('')}</tbody></table>` : '<p style="font-size:13px;color:rgba(3,69,67,.4)">—</p>'
+        <td class="r">${rp(b.p.jumlah)}</td><td class="r">${b.rasio == null ? '<span style="color:#b45309">⚠ modal belum diisi</span>' : rp(b.modal)}${_orders[b.p.orderId]?.milikDivisi === true ? '<div style="font-size:10px;color:#0369a1">milik divisi — seluruhnya</div>' : ''}</td></tr>`).join('')}</tbody></table>` : '<p style="font-size:13px;color:rgba(3,69,67,.4)">—</p>'
   }
 
   window.waRincian = i => {
