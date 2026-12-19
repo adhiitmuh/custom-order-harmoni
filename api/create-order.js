@@ -144,6 +144,7 @@ export default {
     if (request.method === 'POST' && url.pathname === '/yh/ambil-stok') return handleYhAmbilStok(request, env)
     if (request.method === 'GET' && url.pathname === '/yh/stok') return handleYhStokBaca(request, env)
     if (request.method === 'POST' && url.pathname === '/yh/retur') return handleYhRetur(request, env)
+    if (request.method === 'POST' && url.pathname === '/yh/batal-ambil') return handleYhBatalAmbil(request, env)
     if (request.method === 'GET' && url.pathname === '/qris-img') {
       return handleQrisImg(url)
     }
@@ -1317,6 +1318,33 @@ async function handleYhAmbilStok(request, env) {
   const r = await fetch(`https://firestore.googleapis.com/v1/${DOCS}:commit`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) })
   if (!r.ok) return json({ error: 'Gagal mencatat di YH (' + r.status + ')' }, 502)
   return json({ ok: true, idKeluar, tgl })
+}
+
+// Batalkan pengambilan stok YH yang salah (Owner): hapus Stok Keluar co_… + kembalikan stok, atomik
+async function handleYhBatalAmbil(request, env) {
+  const idToken = request.headers.get('Authorization')?.replace('Bearer ', '').trim()
+  if (!idToken) return json({ error: 'Authorization required' }, 401)
+  const fu = await verifyFirebaseIdToken(idToken, env); if (!fu) return json({ error: 'Sesi login habis — muat ulang halaman' }, 401)
+  const staff = await getPortalStaff(idToken, fu)
+  if (!staff || staff.role !== 'owner') return json({ error: 'Hanya Owner yang bisa membatalkan pengambilan stok' }, 403)
+  if (!env.YH_SERVICE_ACCOUNT_KEY) return json({ error: 'YH_SERVICE_ACCOUNT_KEY belum diatur', belumDiatur: true }, 503)
+  let b; try { b = await request.json() } catch { return json({ error: 'Data tidak valid' }, 400) }
+  const id = String(b.idKeluar || ''), pcs = Math.floor(+b.pcs || 0), kunci = String(b.kunciAsli || '')
+  if (!/^co_[a-z0-9]{4,30}$/.test(id) || pcs < 1 || !kunci.includes('||') || kunci.length > 200) return json({ error: 'Data tidak valid' }, 400)
+  const token = await getFirebaseToken(env, env.YH_SERVICE_ACCOUNT_KEY)
+  const DOCS = `projects/${YH_PROJECT_ID}/databases/(default)/documents`
+  const k = await firestoreGet(YH_PROJECT_ID, token, `keluar/${id}`)
+  if (!k?.fields) return json({ error: 'Catatan Stok Keluar tidak ditemukan (mungkin sudah dibatalkan)' }, 404)
+  const f = parseFields(k.fields)
+  if (f.sumber !== 'custom-order' || +f.totalPcs !== pcs) return json({ error: 'Catatan Stok Keluar tidak cocok' }, 409)
+  const fp = '`' + kunci.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`'
+  const writes = [
+    { transform: { document: `${DOCS}/config/stok`, fieldTransforms: [{ fieldPath: fp, increment: { integerValue: String(pcs) } }] } },
+    { delete: `${DOCS}/keluar/${id}`, currentDocument: { exists: true } },
+  ]
+  const r = await fetch(`https://firestore.googleapis.com/v1/${DOCS}:commit`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) })
+  if (!r.ok) return json({ error: 'Gagal membatalkan di YH (' + r.status + ')' }, 502)
+  return json({ ok: true })
 }
 
 async function handleCustomToken(request, env) {

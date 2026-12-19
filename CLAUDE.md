@@ -48,6 +48,7 @@ PIN Kepala Cabang (approve edit/void): hash di `pin_kepala/{uid}` (rules tertutu
 - Marketplace (Shopee/Tokopedia/TikTok): no. pesanan wajib & anti dobel, lunas otomatis, tidak masuk tagihan, omzet dipisah.
 - Papan nama: `orderItems[].namaCustom` / daftar nama (`js/namaPapan.js`, "NAMA x2"), wajib cocok qty, OCR dari foto (`js/ocrNama.js`, Tesseract di perangkat) → Papan Nama Sheet.
 - Jersey/Tailor: penjahit per order (`js/penjahit.js`; `tailorPayments` hanya Owner), upah per pcs `upah_jahit`, pengajuan & bukti transfer di Upah Penjahit.
+- Stok jadi YH per item: catatan `ambilStokYH`/`returStokYH` dicocokkan ke baris lewat nama+varian (`catatanYHItem`), idx hanya cadangan. Owner bisa **🗑️ Batalkan ambil** (salah/dobel ambil): Worker `/yh/batal-ambil` hapus `keluar/co_…` + kembalikan stok; dicatat di `koreksiStokYH`.
 - Konveksi: biaya kain, upah & bahan pendukung aktual dari Sistem Produksi YH (Worker) masuk modal & laba.
 
 ## Koleksi utama (selain di atas)

@@ -108,6 +108,29 @@ export async function ambilStokYH({ kunciAsli, namaYH, ukuran, pcs, orderNumber,
   return { idKeluar, tgl }
 }
 
+// Batalkan pengambilan yang salah (mis. terambil dua kali): stok YH dikembalikan + catatan Stok Keluar dihapus.
+// Khusus Owner. Bukan retur customer — barang tidak pernah keluar dari YH.
+export async function batalAmbilStokYH({ idKeluar, kunciAsli, pcs }) {
+  if (!idKeluar) throw new Error('Catatan ini tidak punya nomor Stok Keluar YH — koreksi manual di aplikasi YH')
+  const idToken = await auth.currentUser?.getIdToken().catch(() => null)
+  if (idToken) {
+    const w = await fetch('https://harmoni-order-api.adhiitmuh.workers.dev/yh/batal-ambil', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken },
+      body: JSON.stringify({ idKeluar, kunciAsli, pcs }) }).catch(() => null)
+    if (w && w.ok) { _cache = null; _lewatWorker = null; return await w.json() }
+    if (w && w.status !== 503 && w.status !== 404) { let m = ''; try { m = (await w.json()).error } catch {} throw new Error(m || 'Gagal (' + w.status + ')') }
+  }
+  // Cadangan selama Worker belum diberi kunci YH
+  const writes = [
+    { transform: { document: `${DOCS}/config/stok`, fieldTransforms: [{ fieldPath: '`' + kunciAsli.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`', increment: { integerValue: String(pcs) } }] } },
+    { delete: `${DOCS}/keluar/${idKeluar}`, currentDocument: { exists: true } },
+  ]
+  const tok = await tokenYH()
+  const r = await fetch(`${FS}:commit?key=${KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify({ writes }) })
+  if (!r.ok) throw new Error('Gagal membatalkan di YH (' + r.status + ')')
+  _cache = null; _lewatWorker = null
+  return { ok: true }
+}
+
 // Retur barang ke YH: masuk antrean "Retur, belum QC" (Admin YH yang memutuskan layak / perbaiki / afkir)
 export async function returStokYH({ order, customer, jenis, penyebab, penyebabLabel, alasan, items }) {
   const body = { order, customer, jenis, penyebab, penyebabLabel, alasan, items }
