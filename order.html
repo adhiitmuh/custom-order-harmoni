@@ -1078,6 +1078,24 @@
     isiStokYH(profile)
   }
 
+  // Catatan ambil/retur stok YH untuk baris item ke-i. Dicocokkan lewat nama + varian/ukuran item
+  // (nomor baris bisa bergeser kalau item order ditambah/dihapus/diganti setelah stok diambil);
+  // nomor baris (idx) hanya dipakai kalau namanya sama persis di beberapa baris atau item sudah diganti nama.
+  const kunciYH = (nama, varian) => `${String(nama || '').trim().toUpperCase()}||${String(varian || '').trim().toUpperCase()}`
+  function catatanYHItem(list, i) {
+    const items = order.orderItems || [], it = items[i]; if (!it) return []
+    const kunci = items.map(x => kunciYH(x.name, x.varian)), k = kunci[i]
+    const sama = kunci.map((x, j) => x === k ? j : -1).filter(j => j >= 0)
+    return (list || []).filter(a => {
+      if (a.nama == null) return a.idx === i
+      const ka = kunciYH(a.nama, a.varian)
+      if (!kunci.includes(ka)) return a.idx === i            // item sudah diganti nama → pakai nomor baris
+      if (ka !== k) return false
+      if (sama.length === 1) return true
+      return sama.includes(a.idx) ? a.idx === i : i === sama[0]
+    })
+  }
+
   // ── Stok barang jadi YH (hasil QC penjahit) per item + ambil langsung dari order ──
   async function isiStokYH(profile) {
     const items = order.orderItems || []; if (!items.length || !document.getElementById('yhs-0')) return
@@ -1086,14 +1104,14 @@
     items.forEach((it, i) => {
       const el = document.getElementById('yhs-' + i); if (!el) return
       const s = mod.cariStokYH(d, it.name, it.varian); if (!s) { el.innerHTML = ''; return }
-      const sudah = (order.ambilStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
-      const diretur = (order.returStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
+      const sudah = catatanYHItem(order.ambilStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
+      const diretur = catatanYHItem(order.returStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
       const perlu = Math.max(0, (+it.qty || 0) - sudah + diretur)
       el.innerHTML = `<span style="background:${s.n > 0 ? '#ecfdf5' : '#f1f5f9'};color:${s.n > 0 ? '#047857' : 'rgba(3,69,67,.5)'};border-radius:5px;padding:1px 6px;font-weight:700">📦 Stok jadi YH${s.ukuran ? ' ' + esc(s.ukuran) : ''}: ${d.gagal ? '?' : s.n} pcs</span>`
         + (sudah ? ` <span style="color:#047857">· ✓ ${sudah} pcs sudah diambil</span>` : '')
         + (diretur ? ` <span style="color:#7c3aed">· ↩️ ${diretur} pcs diretur</span>` : '')
         + (boleh && sudah - diretur > 0 ? ` <button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;border:1px solid rgba(124,58,237,.4);color:#7c3aed;white-space:nowrap" onclick="returDariStokYH(${i})">↩️ Retur / tukar</button>` : '')
-        + ((order.stokYHOtomatis?.kurang || []).some(k => k.idx === i) && perlu > 0 ? ` <span style="color:#b45309;font-weight:700">· ⚠️ kurang ${perlu} pcs — perlu dijahit</span>` : '')
+        + (catatanYHItem(order.stokYHOtomatis?.kurang, i).length > 0 && perlu > 0 ? ` <span style="color:#b45309;font-weight:700">· ⚠️ kurang ${perlu} pcs — perlu dijahit</span>` : '')
         + (boleh && perlu > 0 && s.n > 0 && !['pending', 'rejected'].includes(order.priceApprovalStatus) ? ` <button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;border:1px solid rgba(4,120,87,.4);white-space:nowrap" onclick="ambilDariStokYH(${i})">Ambil dari stok</button>` : '')
     })
   }
@@ -1101,8 +1119,8 @@
   window.returDariStokYH = async function(i) {
     const it = (order.orderItems || [])[i]; if (!it) return
     const mod = await import('./js/stokYH.js?v=20261127b'); const d = await mod.dataYH(true); const s = mod.cariStokYH(d, it.name, it.varian)
-    const diambil = (order.ambilStokYH || []).filter(a => a.idx === i), sudah = diambil.reduce((t, a) => t + (+a.pcs || 0), 0)
-    const diretur = (order.returStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0), maks = sudah - diretur
+    const diambil = catatanYHItem(order.ambilStokYH, i), sudah = diambil.reduce((t, a) => t + (+a.pcs || 0), 0)
+    const diretur = catatanYHItem(order.returStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0), maks = sudah - diretur
     if (maks <= 0) return alert('Tidak ada barang dari stok YH yang bisa diretur di item ini')
     const namaYH = diambil[0]?.namaYH || s?.namaYH, ukLama = diambil[0]?.ukuran || s?.ukuran || ''
     const ukStok = Object.entries(d.stokNorm).filter(([k, v]) => k.startsWith(namaYH + '||') && v.n > 0).map(([k, v]) => [k.split('||')[1], v.n])
@@ -1175,8 +1193,8 @@
       for (let i = 0; i < items.length; i++) {
         const it = items[i], s = mod.cariStokYH(d, it.name, it.varian); if (!s) continue
         terhubung++
-        const sudah = (order.ambilStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
-        const diretur = (order.returStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
+        const sudah = catatanYHItem(order.ambilStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
+        const diretur = catatanYHItem(order.returStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
         const perlu = Math.max(0, (+it.qty || 0) - sudah + diretur); if (!perlu) continue
         const ada = sisa[s.kunciAsli] ?? s.n, ambil = Math.min(perlu, Math.max(0, ada))
         if (ambil > 0) {
@@ -1221,7 +1239,7 @@
     const it = (order.orderItems || [])[i]; if (!it) return
     const mod = await import('./js/stokYH.js?v=20261127b'); const d = await mod.dataYH(true); const s = mod.cariStokYH(d, it.name, it.varian)
     if (!s || s.n <= 0) { alert('Stok YH untuk item ini kosong'); return isiStokYH(getProfile()) }
-    const sudah = (order.ambilStokYH || []).filter(a => a.idx === i).reduce((t, a) => t + (+a.pcs || 0), 0)
+    const sudah = catatanYHItem(order.ambilStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
     const usul = Math.min(s.n, Math.max(1, (+it.qty || 0) - sudah))
     const j = prompt(`Ambil dari stok jadi YH:\n${s.namaYH} ukuran ${s.ukuran || '-'} — stok ${s.n} pcs\nItem order: ${it.name}${it.varian ? ' – ' + it.varian : ''} (${it.qty} pcs${sudah ? ', sudah diambil ' + sudah : ''})\n\nJumlah yang diambil:`, String(usul))
     if (j === null) return
