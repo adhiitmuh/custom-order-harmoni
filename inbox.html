@@ -178,6 +178,7 @@
             <button class="ftab"        data-f="all"       onclick="setFilter('all')">Semua</button>
           </div>
         </div>
+        <div id="ibLain" style="max-height:45%;overflow-y:auto;flex-shrink:0"></div>
         <div class="thread-list" id="threadListEl">
           <div class="loading">Memuat…</div>
         </div>
@@ -240,11 +241,12 @@
 
 <script type="module">
 import { db, auth, storage } from './js/config.js'
-import { requireAuth, dataAuthReady, getProfile, getActiveDivisions } from './js/auth.js'
+import { requireAuth, dataAuthReady, getProfile, getActiveDivisions, ordersQuery, canSeeOrder } from './js/auth.js'
+import { resetMentionCount } from './js/mentions.js'
 import { jalurChat, bolehBalasCustomer } from './js/jalurChat.js?v=20261219a'
 import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
 import {
-  collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, setDoc, Timestamp
+  collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, setDoc, Timestamp, where, getDocs
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
 import { timeAgo, DIVISION_META, DIVISIONS, hasContactInfo, detectSuspiciousMsg } from './js/utils.js'
 import { compressImage } from './js/image.js'
@@ -274,6 +276,31 @@ requireAuth(async (profile) => {
   // CS/manager di cabang/titik hanya lihat thread lokasinya.
   const isBranchStaff = !isOwner && userLokasiId && profile.lokasiTipe && profile.lokasiTipe !== 'pusat'
   const filterByLokasi = (t) => !isBranchStaff || !t.lokasiId || t.lokasiId === userLokasiId
+
+  // ── Selain thread Inbox: chat customer di order (link chat) yang belum dibaca + mention untuk saya ──
+  let _ordChat = [], _mention = []
+  const escI = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const renderLain = () => {
+    const el = document.getElementById('ibLain'); if (!el) return
+    const h = t => `<div style="font-size:10px;font-weight:800;letter-spacing:.05em;color:rgba(3,69,67,.45);padding:10px 14px 4px">${t}</div>`
+    const row = (href, judul, sub, pill, warna) => `<a href="${href}" style="display:flex;gap:8px;align-items:center;padding:9px 14px;border-bottom:1px solid rgba(3,69,67,.06);text-decoration:none;color:inherit">
+      <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${judul}</div><div style="font-size:11px;color:rgba(3,69,67,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</div></div>
+      ${pill ? `<span style="background:${warna};color:#fff;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px">${pill}</span>` : ''}</a>`
+    el.innerHTML = (_ordChat.length ? h(`💬 CHAT CUSTOMER DI ORDER (${_ordChat.length})`) + _ordChat.map(o => row(`order.html?id=${encodeURIComponent(o.id)}#chat`, escI(o.customerName || '—'), escI(o.orderNumber || '') + ' · ' + escI(DIVISION_META[o.division]?.label || o.division || ''), o.unreadCustomerChat, '#ef4444')).join('') : '')
+      + (_mention.length ? h(`@ MENTION UNTUK ANDA`) + _mention.map(n => row(n.orderId ? `order.html?id=${encodeURIComponent(n.orderId)}` : '#', `@ ${escI(n.fromName || 'Staff')}${n.orderNumber ? ' · ' + escI(n.orderNumber) : ''}`, escI(n.preview || ''), '', '')).join('') : '')
+      + (_ordChat.length || _mention.length ? h('📥 INBOX (KONSULTASI & WA)') : '')
+  }
+  onSnapshot(ordersQuery(profile, where('unreadCustomerChat', '>', 0)), snap => {
+    _ordChat = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => canSeeOrder(o, profile))
+      .sort((a, b) => (b.lastCustomerMsgAt?.toMillis?.() || 0) - (a.lastCustomerMsgAt?.toMillis?.() || 0))
+    renderLain()
+  }, e => console.warn('[inbox] chat order', e))
+  getDocs(query(collection(db, 'notifications'), where('targetUid', '==', profile.id))).then(snap => {
+    _mention = snap.docs.map(d => d.data()).filter(n => n.type === 'mention')
+      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)).slice(0, 8)
+    renderLain()
+  }).catch(() => {})
+  resetMentionCount(profile.id)   // membuka Inbox = mention sudah dilihat
 
   // Listener 1: WA bot threads
   let waThreads = []

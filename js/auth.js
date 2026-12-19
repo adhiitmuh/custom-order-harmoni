@@ -417,7 +417,7 @@ export function renderSidebar(profile) {
       <a href="inbox.html" class="sidebar-link ${page==='inbox.html'?'active':''}">
         <span class="icon">💬</span>Chat Inbox
         <span id="inboxBadge" style="display:none;background:#ef4444;color:#fff;font-size:10px;font-weight:700;padding:1px 5px;border-radius:999px;min-width:16px;text-align:center">0</span>
-        <span id="mentionBadge" style="display:${_mentionCount > 0 ? '' : 'none'}" class="mention-badge">${_mentionCount > 9 ? '9+' : _mentionCount}</span>
+        <span id="mentionBadge" title="Mention untuk Anda di Chat Internal" style="display:${_mentionCount > 0 ? '' : 'none'};background:#7c3aed" class="mention-badge">@${_mentionCount > 9 ? '9+' : _mentionCount}</span>
       </a>
       ${profile.role === 'owner' ? `
       <a href="audit-chat.html" class="sidebar-link ${page==='audit-chat.html'?'active':''}">
@@ -599,7 +599,7 @@ function initNotifications(profile) {
       _mentionCount = snap.exists() ? (snap.data().unreadMentions || 0) : 0
       const badge = document.getElementById('mentionBadge')
       if (badge) {
-        badge.textContent = _mentionCount > 9 ? '9+' : String(_mentionCount)
+        badge.textContent = '@' + (_mentionCount > 9 ? '9+' : String(_mentionCount))
         badge.style.display = _mentionCount > 0 ? '' : 'none'
       }
     }, () => {})
@@ -608,8 +608,9 @@ function initNotifications(profile) {
     if (profile.role === 'owner' || profile.role === 'manager' || profile.role === 'cs') {
       let _chatUnread = 0
       let _consultUnread = 0
+      let _orderUnread = 0
       const _updateInboxBadge = () => {
-        const total = _chatUnread + _consultUnread
+        const total = _chatUnread + _consultUnread + _orderUnread
         const badge = document.getElementById('inboxBadge')
         if (badge) {
           badge.textContent = total > 9 ? '9+' : String(total)
@@ -631,6 +632,11 @@ function initNotifications(profile) {
       }
       onSnapshot(query(collection(db, 'chat_threads'), where('unreadCount', '>', 0)), snap => {
         _chatUnread = filterThreadByLokasi(snap.docs)
+        _updateInboxBadge()
+      }, () => {})
+      // Chat customer lewat link chat order (ditampilkan juga di Chat Inbox)
+      onSnapshot(ordersQuery(profile, where('unreadCustomerChat', '>', 0)), snap => {
+        _orderUnread = snap.docs.filter(d => canSeeOrder(d.data(), profile)).length
         _updateInboxBadge()
       }, () => {})
       onSnapshot(query(collection(db, 'consultations'), where('unreadCount', '>', 0)), snap => {
