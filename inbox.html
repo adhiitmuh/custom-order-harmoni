@@ -240,7 +240,8 @@
 
 <script type="module">
 import { db, auth, storage } from './js/config.js'
-import { requireAuth, dataAuthReady, getProfile } from './js/auth.js'
+import { requireAuth, dataAuthReady, getProfile, getActiveDivisions } from './js/auth.js'
+import { jalurChat, bolehBalasCustomer } from './js/jalurChat.js?v=20261219a'
 import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
 import {
   collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, setDoc, Timestamp
@@ -589,6 +590,15 @@ window.sendReply = async function() {
   if (!thread) return
   const isConsultation = thread._type === 'consultation'
   const profile = getProfile()
+
+  // Jalur balas: konsultasi = lewat pusat → divisi "langsung ke divisi" dibalas admin divisinya
+  if (isConsultation && thread.division) {
+    try {
+      const divs = await getActiveDivisions()
+      const jalur = jalurChat({ division: thread.division, lokasiId: thread.lokasiId || '' }, {}, Object.fromEntries(divs.map(d => [d.key, d])))
+      if (!bolehBalasCustomer(profile, jalur)) { alert(`Konsultasi ini dibalas oleh ${jalur.label}.\n${jalur.alasan}.`); return }
+    } catch (e) { console.warn('[jalur chat]', e) }
+  }
 
   // Block contact info (both thread types)
   if (hasContactInfo(msg)) {

@@ -2186,6 +2186,14 @@ async function staffPushDariRequest(request, env) {
   const doc = await firestoreGet(PORTAL_PROJECT_ID, idToken, `users/${fu.localId}`)
   const p = doc?.fields ? parseFields(doc.fields) : {}
   staff.lokasiId = p.apps?.custom_order?.lokasiId || p.lokasiId || ''
+  // lokasi & divisi juga tersimpan di users/{uid} project Custom Order (dipakai aplikasi)
+  try {
+    const op = await firestoreGet(env.FIREBASE_PROJECT_ID, await getFirebaseToken(env), `users/${fu.localId}`)
+    const o = op?.fields ? parseFields(op.fields) : {}
+    if (o.lokasiId) staff.lokasiId = o.lokasiId
+    if (o.lokasiTipe) staff.lokasiTipe = o.lokasiTipe
+    if (!(staff.divisions || []).length && Array.isArray(o.divisions)) staff.divisions = o.divisions
+  } catch {}
   return staff
 }
 
@@ -2197,8 +2205,8 @@ async function handlePushRegister(request, env) {
   const fcm = String(body?.fcmToken || '')
   if (fcm.length < 20 || fcm.length > 4096) return json({ error: 'fcmToken tidak valid' }, 400)
   const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
-  let lokasiTipe = ''
-  if (staff.lokasiId) {
+  let lokasiTipe = staff.lokasiTipe || ''
+  if (staff.lokasiId && !lokasiTipe) {
     const l = await firestoreGet(pid, token, `lokasi/${staff.lokasiId}`)
     lokasiTipe = l?.fields?.tipe?.stringValue || ''
   }
@@ -2287,9 +2295,13 @@ async function handlePushChat(chatToken, env) {
   const judul = order ? `💬 ${nama} · ${order.orderNumber || ''}` : `💬 Konsultasi baru · ${nama}`
   const urlTuju = order ? `https://adhiitmuh.github.io/custom-order-harmoni/order.html?id=${order.id}#chat`
                         : 'https://adhiitmuh.github.io/custom-order-harmoni/inbox.html'
+  let divKons = ''
+  if (!order) { const k = await firestoreGet(pid, token, `consultations/${chatToken}`); divKons = k?.fields?.division?.stringValue || '' }
+  const jalur = jalurChatW(order ? order.division : divKons, order ? order.lokasiId : '', await konteksJalur(pid, token))
   const semua = await firestoreListAll(pid, token, 'push_tokens')
-  const target = Object.entries(semua).filter(([, t]) => pushBolehLihat(t, order))
-  if (target.length) await kirimPush(env, target, { title: judul, body: isi || 'Pesan baru', url: urlTuju, tag: 'chat-' + chatToken })
+  // hanya penjawab jalur ini (+ Owner) yang dapat notifikasi
+  const target = Object.entries(semua).filter(([, t]) => penjawabCocok(t, jalur))
+  if (target.length) await kirimPush(env, target, { title: judul, body: (isi || 'Pesan baru') + ` · dibalas ${jalur.label}`, url: urlTuju, tag: 'chat-' + chatToken })
 }
 
 async function kirimPush(env, target, data) {
@@ -2396,8 +2408,17 @@ async function runChatMonitor(env, sekarang = new Date()) {
   const semua = await firestoreListAll(pid, token, 'chat_status')
   const now = sekarang.getTime()
   const hasil = { dipindai: 0, dibalas: 0, flag: 0, eskalasi: 0 }
-  let tokensPush = null
+  let tokensPush = null, kJalur = null
   const ambilTokens = async () => tokensPush || (tokensPush = await firestoreListAll(pid, token, 'push_tokens'))
+  const ambilJalur = async () => kJalur || (kJalur = await konteksJalur(pid, token))
+  const profilCache = {}
+  const profilStaf = async uid => {
+    if (uid in profilCache) return profilCache[uid]
+    const u = await firestoreGet(pid, token, `users/${uid}`)
+    const p = u?.fields ? parseFields(u.fields) : null
+    const tk = Object.values(await ambilTokens()).find(t => t.uid === uid)   // data dari Portal (lebih lengkap) bila ada
+    return (profilCache[uid] = p || tk ? { ...(p || {}), ...(tk ? { role: tk.role, divisi: tk.divisi, divisions: tk.divisions, merangkapProduction: tk.merangkapProduction, lokasiId: tk.lokasiId || p?.lokasiId, lokasiTipe: tk.lokasiTipe || p?.lokasiTipe } : {}) } : null)
+  }
 
   for (const [id, c] of Object.entries(semua)) {
     const aktif = c.lastActivityAt && tg(c.lastActivityAt) > tg(c.lastScanAt)
@@ -2436,6 +2457,19 @@ async function runChatMonitor(env, sekarang = new Date()) {
           hasil.dibalas++
           menunggu = false; sejak = null; eskalasi = 0
         }
+        // balasan dari staf di luar jalurnya (mis. admin divisi membalas customer cabang orang lain)
+        try {
+          const jalur = jalurChatW(c.division || '', c.lokasiId || '', await ambilJalur())
+          const pf = await profilStaf(m.senderId)
+          if (pf && pf.role !== 'owner' && !penjawabCocok(pf, jalur)) {
+            const ok = await firestoreCreateOnce(pid, token, 'chat_flags', `${id}_${msgId}_jalur`, {
+              chatToken: id, orderId: c.orderId || null, orderNumber: c.orderNumber || '', division: c.division || '', lokasiId: c.lokasiId || '',
+              staffId: m.senderId || '', staffName: m.senderName || '', staffRole: m.senderRole || '', messageText: String(m.text || (m.type === 'image' ? '📷 Gambar' : m.fileName || '')).slice(0, 2000),
+              flagReason: `Membalas customer di luar jalurnya (seharusnya ${jalur.label})`, flagType: 'suspicious', reviewed: false, sumber: 'server', createdAt: at,
+            })
+            if (ok) hasil.flag++
+          }
+        } catch (e) { console.error('cek jalur', e.message) }
         const alasan = m.type === 'text' || m.text ? cekCuriga(m.text) : null
         if (alasan) {
           const ok = await firestoreCreateOnce(pid, token, 'chat_flags', `${id}_${msgId}`, {
@@ -2457,8 +2491,8 @@ async function runChatMonitor(env, sekarang = new Date()) {
       const jamKerja = jam >= cfg.jamMulai && jam < cfg.jamSelesai
       const tahap = menit >= cfg.batasMenit * 3 ? 2 : menit >= cfg.batasMenit ? 1 : 0
       if (jamKerja && tahap > eskalasi) {
-        const order = c.orderId ? { id: c.orderId, division: c.division, lokasiId: c.lokasiId } : null
-        const tk = Object.entries(await ambilTokens()).filter(([, t]) => tahap === 2 ? t.role === 'owner' : pushBolehLihat(t, order))
+        const jalur = jalurChatW(c.division || '', c.lokasiId || '', await ambilJalur())
+        const tk = Object.entries(await ambilTokens()).filter(([, t]) => tahap === 2 ? t.role === 'owner' : penjawabCocok(t, jalur))
         const lama = menit >= 120 ? `${Math.round(menit / 60)} jam` : `${Math.round(menit)} menit`
         if (tk.length) await kirimPush(env, tk, {
           title: tahap === 2 ? `🚨 ${lama} belum dibalas` : `⏰ Chat belum dibalas ${lama}`,
@@ -2477,4 +2511,41 @@ async function runChatMonitor(env, sekarang = new Date()) {
     if (!menunggu && c.lastActivityAt && now - tg(c.lastActivityAt).getTime() > 45 * 864e5) await firestoreDeleteDoc(pid, token, `chat_status/${id}`)
   }
   return hasil
+}
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// JALUR BALAS CHAT — sama dengan js/jalurChat.js (keputusan Owner Des 2026)
+// ════════════════════════════════════════════════════════════════════════════
+const CHAT_PUSAT_KE_DIVISI_DEFAULT = ['jersey', 'konveksi', 'sablon', 'medali-pin', 'pin-fiber']
+async function konteksJalur(pid, token) {
+  const [divisions, lokasi] = await Promise.all([firestoreListAll(pid, token, 'divisions'), firestoreListAll(pid, token, 'lokasi')])
+  return { divisions, lokasi }
+}
+function jalurChatW(division, lokasiId, k) {
+  const lok = lokasiId ? k.lokasi[lokasiId] : null
+  const pusat = !lok || !lok.tipe || lok.tipe === 'pusat'
+  const nm = x => String(x || '').trim().toLowerCase()
+  if (!pusat) {
+    const dp = lok.divisiPemilik
+    const milik = !!dp && !!division && (dp === division || (!!nm(k.divisions[dp]?.pemilik) && nm(k.divisions[dp]?.pemilik) === nm(k.divisions[division]?.pemilik)))
+    return milik ? { ke: 'divisi', division, lokasiId, label: `admin divisi ${k.divisions[division]?.label || division}` }
+                 : { ke: 'lokasi', division, lokasiId, label: `CS/Kepala Cabang ${lok.nama || lokasiId}` }
+  }
+  const d = k.divisions[division]
+  const keDiv = division && (d && typeof d.chatPusatKeDivisi === 'boolean' ? d.chatPusatKeDivisi : CHAT_PUSAT_KE_DIVISI_DEFAULT.includes(division))
+  return keDiv ? { ke: 'divisi', division, lokasiId: lokasiId || '', label: `admin divisi ${d?.label || division}` } : { ke: 'pusat', division, lokasiId: lokasiId || '', label: 'CS pusat' }
+}
+// p = profil staf {role, divisi, divisions, lokasiId, lokasiTipe}. CS dengan divisions = admin divisi itu.
+function penjawabCocok(p, jalur) {
+  if (!p) return false
+  if (p.role === 'owner') return true
+  const divs = (p.divisions || []).filter(Boolean)
+  if (jalur.ke === 'divisi') {
+    if (p.role === 'divisi') return (divs.length ? divs : [p.divisi]).includes(jalur.division)
+    return p.role === 'cs' && divs.includes(jalur.division)
+  }
+  if (jalur.ke === 'lokasi') return ['cs', 'manager'].includes(p.role) && !!p.lokasiId && p.lokasiId === jalur.lokasiId
+  const diPusat = p.lokasiTipe ? p.lokasiTipe === 'pusat' : !p.lokasiId
+  return (p.role === 'cs' && diPusat && !(p.merangkapProduction && divs.length)) || (p.role === 'manager' && diPusat)
 }

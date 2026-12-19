@@ -91,6 +91,13 @@
       <p class="form-hint">Nama anggota keluarga yang memiliki dan menjalankan divisi ini</p>
     </div>
     <div class="form-group">
+      <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-weight:600">
+        <input type="checkbox" id="fChatKeDivisi" style="width:auto;margin-top:3px">
+        <span>Chat customer dari <b>pusat</b> langsung dibalas admin divisi ini</span>
+      </label>
+      <p class="form-hint">Kalau tidak dicentang, chat order pusat divisi ini dibalas CS pusat. Chat dari cabang milik pemilik divisi ini selalu ke admin divisi; cabang milik orang lain selalu dibalas cabang itu.</p>
+    </div>
+    <div class="form-group">
       <label>No. WA Divisi (pemberitahuan)</label>
       <input type="tel" id="fNoWa" placeholder="08xxxxxxxxxx" autocomplete="off">
       <p class="form-hint">Dipakai tombol "Kabari lewat WhatsApp" saat ada chat / order baru. Hanya terlihat oleh staf.</p>
@@ -116,6 +123,7 @@
   import { requireAuth, dataAuthReady, getActiveDivisions, invalidateDivisionsCache } from './js/auth.js'
   import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, DIVISIONS, PRODUKSI_UNIT } from './js/utils.js'
+  import { chatPusatKeDivisi } from './js/jalurChat.js?v=20261219a'
   import { loadNoWaDivisi, simpanNoWaDivisi } from './js/notifwa.js'
 
   let allDivs = []
@@ -181,7 +189,7 @@
         <div class="div-icon">${d.icon || '📦'}</div>
         <div class="div-info">
           <div class="div-label">${d.label} <span style="font-size:10px;font-weight:600;color:rgba(3,69,67,.3);margin-left:4px">${d.code || ''}</span>${d.aktif === false ? ' <span style="font-size:10px;padding:1px 6px;border-radius:4px;background:#fee2e2;color:#991b1b;font-weight:700">Non-aktif</span>' : ''}</div>
-          <div class="div-meta">${d.description || '—'} · ${d.produksiUnit || '—'}${d.pemilik ? ` · 👤 ${d.pemilik}` : ''} · ${_noWa[d.key] ? `📲 ${_noWa[d.key]}` : '<span style="color:#b45309">📲 No. WA belum diisi</span>'}</div>
+          <div class="div-meta">${d.description || '—'} · ${d.produksiUnit || '—'}${d.pemilik ? ` · 👤 ${d.pemilik}` : ''} · ${chatPusatKeDivisi(d, d.key) ? '💬 Chat pusat → admin divisi' : '💬 Chat pusat → CS pusat'} · ${_noWa[d.key] ? `📲 ${_noWa[d.key]}` : '<span style="color:#b45309">📲 No. WA belum diisi</span>'}</div>
         </div>
         <div class="div-actions">
           <button class="order-btn" onclick="moveUp(${i})" ${i===0?'disabled':''}>▲</button>
@@ -246,6 +254,7 @@
       document.getElementById('fDesc').value = d.description || ''
       document.getElementById('fUnit').value = d.produksiUnit || ''
       document.getElementById('fPemilik').value = d.pemilik || ''
+      document.getElementById('fChatKeDivisi').checked = chatPusatKeDivisi(d, key)
       document.getElementById('fNoWa').value = _noWa[key] || ''
       document.getElementById('fKey').value = key
     } else {
@@ -255,6 +264,7 @@
       document.getElementById('fDesc').value = ''
       document.getElementById('fUnit').value = ''
       document.getElementById('fPemilik').value = ''
+      document.getElementById('fChatKeDivisi').checked = false
       document.getElementById('fNoWa').value = ''
       document.getElementById('fKey').value = ''
     }
@@ -304,7 +314,7 @@
     try {
       const isNew = !editingKey
       const pemilik = document.getElementById('fPemilik').value.trim()
-      const data = { label, code, icon, description: desc, produksiUnit: unit, pemilik, updatedAt: Timestamp.now() }
+      const data = { label, code, icon, description: desc, produksiUnit: unit, pemilik, chatPusatKeDivisi: document.getElementById('fChatKeDivisi').checked, updatedAt: Timestamp.now() }
       if (isNew) {
         data.aktif = true
         data.orderIndex = allDivs.length

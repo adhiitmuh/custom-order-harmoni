@@ -74,6 +74,12 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 - `chat.html` memanggil `/push-chat {token}` setelah customer kirim pesan; Worker membaca pesan terakhir dari Firestore (harus `senderRole:'customer'`, < 5 menit, dedupe `push_state/{token}`), lalu kirim ke staf yang boleh melihat order (`pushBolehLihat`, selaras `canSeeOrder`; produksi tidak; konsultasi → owner/data/CS pusat). Token mati (404/UNREGISTERED) dihapus.
 - Butuh "Firebase Cloud Messaging API (V1)" aktif di project `harmoni-custom-order`; memakai service account Worker yang sama (scope firebase.messaging).
 
+## Jalur balas chat customer (`js/jalurChat.js` = Worker `jalurChatW`/`penjawabCocok`)
+- Lewat **pusat**: divisi dengan `divisions.chatPusatKeDivisi` (default jersey, konveksi, sablon, medali-pin, pin-fiber; diatur di Kelola Divisi) → admin divisi; lainnya (mis. papan-nama) → CS pusat.
+- Lewat **cabang milik pemilik divisi** (`lokasi.divisiPemilik` = divisi itu, atau nama `pemilik` kedua divisi sama) → admin divisi. **Cabang milik orang lain** → CS/Kepala Cabang lokasi itu (margin cabang).
+- Admin divisi = role `divisi` pemilik divisi itu, atau CS merangkap divisi itu. Owner selalu boleh.
+- order.html: banner "Yang membalas customer", kolom balas disembunyikan bagi yang bukan penjawab; inbox.html: konsultasi berdivisi ikut aturan pusat. Push & pengingat hanya ke penjawab (+Owner). Balasan di luar jalur → `chat_flags/{token}_{msgId}_jalur`.
+
 ## Pemantau chat (cron Worker `*/5 * * * *`, `runChatMonitor`)
 - `chat_status/{token}` (dibuat saat customer chat lewat `/push-chat`, atau staf kirim pesan → `/chat-aktif`): menunggu/menungguSejak/eskalasi/lastScanAt/admin terakhir. `chat_respon` = 1 baris per balasan (staff, detik, `bulan` WITA). Keduanya hanya Worker, dibaca Owner.
 - Kata mencurigakan dicek server (`POLA_CURIGA`) → `chat_flags/{token}_{msgId}` (id sama dengan yang ditulis order.html/inbox.html → tidak dobel; `sumber:'server'`).
