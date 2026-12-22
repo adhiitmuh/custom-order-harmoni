@@ -81,18 +81,19 @@ async function tokenYH() {
 }
 
 // Ambil dari stok jadi YH: kurangi config/stok + catat di Stok Keluar YH (sekali kirim, atomik)
-export async function ambilStokYH({ kunciAsli, namaYH, ukuran, pcs, orderNumber, customer, oleh }) {
+export async function ambilStokYH({ kunciAsli, namaYH, ukuran, pcs, orderNumber, customer, oleh, idKeluar: idTetap }) {
   // Utama: lewat Worker (server memakai akun layanan YH, data YH tidak perlu terbuka untuk umum)
   const idToken = await auth.currentUser?.getIdToken().catch(() => null)
   if (idToken) {
     const w = await fetch('https://harmoni-order-api.adhiitmuh.workers.dev/yh/ambil-stok', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + idToken },
-      body: JSON.stringify({ kunciAsli, namaYH, ukuran, pcs, orderNumber, customer }) }).catch(() => null)
+      body: JSON.stringify({ kunciAsli, namaYH, ukuran, pcs, orderNumber, customer, idKeluar: idTetap }) }).catch(() => null)
     if (w && w.ok) { _cache = null; _lewatWorker = null; return await w.json() }
+    if (w && w.status === 409) { let j = {}; try { j = await w.json() } catch {} if (j.dobel) { const e = new Error(j.error || 'Pengambilan ini sudah tercatat'); e.dobel = true; throw e } throw new Error(j.error || 'Stok tidak cukup') }
     if (w && w.status !== 503 && w.status !== 404) { let m = ''; try { m = (await w.json()).error } catch {} throw new Error(m || 'Gagal (' + w.status + ')') }
   }
   // Cadangan selama Worker belum diberi kunci YH: tulis langsung (aturan YH masih terbuka)
   const now = new Date().toISOString(), tgl = now.slice(0, 10)
-  const idKeluar = 'co_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  const idKeluar = idTetap || ('co_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6))
   const writes = [
     { transform: { document: `${DOCS}/config/stok`, fieldTransforms: [{ fieldPath: '`' + kunciAsli.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`', increment: { integerValue: String(-pcs) } }] } },
     { update: { name: `${DOCS}/keluar/${idKeluar}`, fields: Object.fromEntries(Object.entries({
@@ -103,7 +104,7 @@ export async function ambilStokYH({ kunciAsli, namaYH, ukuran, pcs, orderNumber,
   ]
   const tok = await tokenYH()
   const r = await fetch(`${FS}:commit?key=${KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify({ writes }) })
-  if (!r.ok) throw new Error('Gagal mencatat di YH (' + r.status + ')')
+  if (!r.ok) { if (idTetap && (r.status === 409 || r.status === 400)) { const e = new Error('Pengambilan ini sudah tercatat'); e.dobel = true; throw e } throw new Error('Gagal mencatat di YH (' + r.status + ')') }
   _cache = null; _lewatWorker = null
   return { idKeluar, tgl }
 }

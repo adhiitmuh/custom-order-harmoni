@@ -1303,7 +1303,8 @@ async function handleYhAmbilStok(request, env) {
   const ada = +(parseFields(cur?.fields || {})[kunci] || 0)
   if (ada < pcs) return json({ error: `Stok YH hanya ${ada} pcs` }, 409)
   const now = new Date().toISOString(), tgl = now.slice(0, 10)
-  const idKeluar = 'co_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+  // Nomor Stok Keluar dari Custom Order dibuat tetap per (order, baris, jumlah sudah diambil) → permintaan dobel ditolak (exists:false)
+  const idKeluar = /^co_[a-z0-9]{6,40}$/.test(String(b.idKeluar || '')) ? String(b.idKeluar) : 'co_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   const str = v => ({ stringValue: String(v ?? '') })
   const fp = '`' + kunci.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`'
   const writes = [
@@ -1316,7 +1317,11 @@ async function handleYhAmbilStok(request, env) {
       currentDocument: { exists: false } },
   ]
   const r = await fetch(`https://firestore.googleapis.com/v1/${DOCS}:commit`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) })
-  if (!r.ok) return json({ error: 'Gagal mencatat di YH (' + r.status + ')' }, 502)
+  if (!r.ok) {
+    const t = await r.text().catch(() => '')
+    if (r.status === 409 || /ALREADY_EXISTS|FAILED_PRECONDITION/.test(t)) return json({ error: 'Pengambilan ini sudah tercatat — dobel dicegah', dobel: true }, 409)
+    return json({ error: 'Gagal mencatat di YH (' + r.status + ')' }, 502)
+  }
   return json({ ok: true, idKeluar, tgl })
 }
 
@@ -1330,7 +1335,7 @@ async function handleYhBatalAmbil(request, env) {
   if (!env.YH_SERVICE_ACCOUNT_KEY) return json({ error: 'YH_SERVICE_ACCOUNT_KEY belum diatur', belumDiatur: true }, 503)
   let b; try { b = await request.json() } catch { return json({ error: 'Data tidak valid' }, 400) }
   const id = String(b.idKeluar || ''), pcs = Math.floor(+b.pcs || 0), kunci = String(b.kunciAsli || '')
-  if (!/^co_[a-z0-9]{4,30}$/.test(id) || pcs < 1 || !kunci.includes('||') || kunci.length > 200) return json({ error: 'Data tidak valid' }, 400)
+  if (!/^co_[a-z0-9]{4,40}$/.test(id) || pcs < 1 || !kunci.includes('||') || kunci.length > 200) return json({ error: 'Data tidak valid' }, 400)
   const token = await getFirebaseToken(env, env.YH_SERVICE_ACCOUNT_KEY)
   const DOCS = `projects/${YH_PROJECT_ID}/databases/(default)/documents`
   const k = await firestoreGet(YH_PROJECT_ID, token, `keluar/${id}`)

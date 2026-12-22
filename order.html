@@ -90,7 +90,7 @@
   import { requireAuth, getProfile, dataAuthReady, hasProductionAccess, divisiSaya, canSeeOrder, getActiveDivisions } from './js/auth.js'
   import { jalurChat, bolehBalasCustomer, orderMilikDivisi } from './js/jalurChat.js?v=20261219b'
   import { catatPerubahan, konfirmasiUbahSaatProduksi, notifStatus, sudahProduksi, PESAN_KUNCI } from './js/perubahan.js?v=20261210c'
-  import { doc, getDoc, updateDoc, addDoc, collection, query, orderBy, where, getDocs, Timestamp, deleteDoc, setDoc, onSnapshot, arrayUnion, arrayRemove, deleteField, increment, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+  import { doc, getDoc, updateDoc, addDoc, collection, query, orderBy, where, getDocs, Timestamp, deleteDoc, setDoc, onSnapshot, arrayUnion, arrayRemove, deleteField, increment, writeBatch, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { compressImage } from './js/image.js'
   import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
   import { DIVISIONS, DIVISION_META, STATUS_LABEL, STATUS_CLASS, fmtCurrency, fmtDate, paymentStatus, timeAgo, hasContactInfo, detectSuspiciousMsg, generateChatToken } from './js/utils.js'
@@ -1099,7 +1099,7 @@
   // ── Stok barang jadi YH (hasil QC penjahit) per item + ambil langsung dari order ──
   async function isiStokYH(profile) {
     const items = order.orderItems || []; if (!items.length || !document.getElementById('yhs-0')) return
-    let mod, d; try { mod = await import('./js/stokYH.js?v=20261219a'); d = await mod.dataYH() } catch { return }
+    let mod, d; try { mod = await import('./js/stokYH.js?v=20261222a'); d = await mod.dataYH() } catch { return }
     const boleh = ['owner', 'cs', 'manager'].includes(profile.role)
     items.forEach((it, i) => {
       const el = document.getElementById('yhs-' + i); if (!el) return
@@ -1120,7 +1120,7 @@
   // Retur barang yang diambil dari stok YH: tukar ukuran / ganti (cacat) / uang kembali. Barang masuk antrean QC retur di YH.
   window.returDariStokYH = async function(i) {
     const it = (order.orderItems || [])[i]; if (!it) return
-    const mod = await import('./js/stokYH.js?v=20261219a'); const d = await mod.dataYH(true); const s = mod.cariStokYH(d, it.name, it.varian)
+    const mod = await import('./js/stokYH.js?v=20261222a'); const d = await mod.dataYH(true); const s = mod.cariStokYH(d, it.name, it.varian)
     const diambil = catatanYHItem(order.ambilStokYH, i), sudah = diambil.reduce((t, a) => t + (+a.pcs || 0), 0)
     const diretur = catatanYHItem(order.returStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0), maks = sudah - diretur
     if (maks <= 0) return alert('Tidak ada barang dari stok YH yang bisa diretur di item ini')
@@ -1186,11 +1186,35 @@
   }
   // Otomatis ambil dari stok jadi YH saat harga disetujui / order mulai dikerjakan (sekali per order).
   // Item yang terhubung ke YH dipotong sebanyak stok yang ada; kekurangannya ditandai "perlu dijahit".
-  async function autoAmbilStokYH(alasan) {
+  // Nomor Stok Keluar tetap per (order, baris, jumlah sudah diambil): permintaan yang sama dua kali ditolak YH
+  const fnv = t => { let h = 0x811c9dc5; for (const c of String(t)) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(36) }
+  const idKeluarYH = (i, sudah, jenis = 'a') => `co_${fnv(orderId)}${jenis}${i}s${sudah}`
+  let _ambilYHJalan = null
+  function autoAmbilStokYH(alasan) {
+    // Satu proses saja di tab ini (tombol tertekan dua kali / dua pemicu berdekatan)
+    if (_ambilYHJalan) return _ambilYHJalan
+    _ambilYHJalan = _autoAmbilStokYH(alasan).finally(() => { _ambilYHJalan = null })
+    return _ambilYHJalan
+  }
+  async function _autoAmbilStokYH(alasan) {
+    let kunciDipasang = false
     try {
       if (order.stokYHOtomatis || ['pending', 'rejected'].includes(order.priceApprovalStatus)) return
+      // Kunci di dokumen order (antar tab/perangkat): proses lain yang sedang jalan / sudah selesai → berhenti
+      const ref = doc(db, 'orders', orderId)
+      const segar = await runTransaction(db, async tx => {
+        const sn = await tx.get(ref); const o = sn.data() || {}
+        if (o.stokYHOtomatis) return { stop: 'selesai', o }
+        const p = o.stokYHProses
+        if (p && Date.now() - new Date(p.at).getTime() < 3 * 60000) return { stop: 'jalan', o }
+        tx.update(ref, { stokYHProses: { at: new Date().toISOString(), oleh: getProfile()?.name || '' } })
+        return { o }
+      })
+      if (segar.stop) { order.stokYHOtomatis = segar.o.stokYHOtomatis || order.stokYHOtomatis; order.ambilStokYH = segar.o.ambilStokYH || order.ambilStokYH; return }
+      kunciDipasang = true
+      order.ambilStokYH = segar.o.ambilStokYH || []   // pakai catatan terbaru dari server, bukan data lama di layar
       const items = order.orderItems || []; if (!items.length) return
-      const mod = await import('./js/stokYH.js?v=20261219a'); const d = await mod.dataYH(true)
+      const mod = await import('./js/stokYH.js?v=20261222a'); const d = await mod.dataYH(true)
       const p = getProfile(), baru = [], kurang = [], sisa = {}; let terhubung = 0
       for (let i = 0; i < items.length; i++) {
         const it = items[i], s = mod.cariStokYH(d, it.name, it.varian); if (!s) continue
@@ -1200,7 +1224,9 @@
         const perlu = Math.max(0, (+it.qty || 0) - sudah + diretur); if (!perlu) continue
         const ada = sisa[s.kunciAsli] ?? s.n, ambil = Math.min(perlu, Math.max(0, ada))
         if (ambil > 0) {
-          const r = await mod.ambilStokYH({ kunciAsli: s.kunciAsli, namaYH: s.namaYH, ukuran: s.ukuran, pcs: ambil, orderNumber: order.orderNumber, customer: order.customerName, oleh: p.name + ' (otomatis)' })
+          let r
+          try { r = await mod.ambilStokYH({ kunciAsli: s.kunciAsli, namaYH: s.namaYH, ukuran: s.ukuran, pcs: ambil, orderNumber: order.orderNumber, customer: order.customerName, oleh: p.name + ' (otomatis)', idKeluar: idKeluarYH(i, sudah) }) }
+          catch (e) { if (e.dobel) continue; throw e }   // sudah diambil proses lain → jangan dobel
           sisa[s.kunciAsli] = ada - ambil
           baru.push({ idx: i, nama: it.name, varian: it.varian || '', namaYH: s.namaYH, ukuran: s.ukuran, pcs: ambil, idKeluarYH: r.idKeluar, tgl: r.tgl, oleh: p.name, olehUid: p.id, at: new Date().toISOString(), otomatis: true })
         }
@@ -1208,10 +1234,12 @@
       }
       if (!terhubung) return
       const ringkas = { at: new Date().toISOString(), oleh: p.name, alasan, diambil: baru.reduce((t, a) => t + a.pcs, 0), kurang }
-      await updateDoc(doc(db, 'orders', orderId), { ...(baru.length ? { ambilStokYH: arrayUnion(...baru) } : {}), stokYHOtomatis: ringkas, updatedAt: Timestamp.now() })
+      await updateDoc(doc(db, 'orders', orderId), { ...(baru.length ? { ambilStokYH: arrayUnion(...baru) } : {}), stokYHOtomatis: ringkas, stokYHProses: deleteField(), updatedAt: Timestamp.now() })
+      kunciDipasang = false
       order.stokYHOtomatis = ringkas; order.ambilStokYH = [...(order.ambilStokYH || []), ...baru]
       alert(`📦 Stok jadi YH otomatis diambil: ${ringkas.diambil} pcs.` + (kurang.length ? `\n\nPerlu dijahit (stok kurang):\n• ${kurang.map(k => `${k.nama}${k.varian ? ' – ' + k.varian : ''}: ${k.kurang} pcs`).join('\n• ')}` : '\nSemua item yang terhubung ke YH tercukupi dari stok.'))
     } catch (e) { console.warn('Ambil stok YH otomatis:', e); alert('Stok YH belum bisa diambil otomatis: ' + e.message + '\nGunakan tombol "Ambil dari stok" per item.') }
+    finally { if (kunciDipasang) updateDoc(doc(db, 'orders', orderId), { stokYHProses: deleteField() }).catch(() => {}) }
   }
   window.cekKainDesain = async function() {
     const { bukaCekKain } = await import('./js/kainDesain.js?v=20261207a')
@@ -1251,7 +1279,7 @@
     const rec = daftar[(+pil || 0) - 1]; if (!rec) return alert('Nomor tidak valid')
     const alasan = prompt('Alasan pembatalan (wajib):', 'Terambil dua kali / salah ukuran'); if (!alasan?.trim()) return
     try {
-      const mod = await import('./js/stokYH.js?v=20261219a'); const d = await mod.dataYH(true)
+      const mod = await import('./js/stokYH.js?v=20261222a'); const d = await mod.dataYH(true)
       const kunciAsli = d.stokNorm?.[`${rec.namaYH}||${String(rec.ukuran || '').toUpperCase()}`]?.kunciAsli || d.stokNorm?.[`${rec.namaYH}||${rec.ukuran}`]?.kunciAsli || `${rec.namaYH}||${rec.ukuran}`
       await mod.batalAmbilStokYH({ idKeluar: rec.idKeluarYH, kunciAsli, pcs: +rec.pcs })
       const sisa = (order.ambilStokYH || []).filter(a => a !== rec && !(rec.idKeluarYH && a.idKeluarYH === rec.idKeluarYH))
@@ -1265,7 +1293,7 @@
   }
   window.ambilDariStokYH = async function(i) {
     const it = (order.orderItems || [])[i]; if (!it) return
-    const mod = await import('./js/stokYH.js?v=20261219a'); const d = await mod.dataYH(true); const s = mod.cariStokYH(d, it.name, it.varian)
+    const mod = await import('./js/stokYH.js?v=20261222a'); const d = await mod.dataYH(true); const s = mod.cariStokYH(d, it.name, it.varian)
     if (!s || s.n <= 0) { alert('Stok YH untuk item ini kosong'); return isiStokYH(getProfile()) }
     const sudah = catatanYHItem(order.ambilStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
     const usul = Math.min(s.n, Math.max(1, (+it.qty || 0) - sudah))
@@ -1275,12 +1303,16 @@
     if (pcs > s.n) return alert(`Stok YH hanya ${s.n} pcs`)
     const p = getProfile()
     try {
-      const r = await mod.ambilStokYH({ kunciAsli: s.kunciAsli, namaYH: s.namaYH, ukuran: s.ukuran, pcs, orderNumber: order.orderNumber, customer: order.customerName, oleh: p.name })
+      // Cek ulang dari server: mungkin baru saja diambil (otomatis / perangkat lain)
+      const segar = (await getDoc(doc(db, 'orders', orderId))).data() || {}; order.ambilStokYH = segar.ambilStokYH || []
+      const sudahSegar = catatanYHItem(order.ambilStokYH, i).reduce((t, a) => t + (+a.pcs || 0), 0)
+      if (sudahSegar !== sudah && !confirm(`Item ini ternyata sudah diambil ${sudahSegar} pcs (baru saja). Tetap ambil ${pcs} pcs lagi?`)) { isiStokYH(p); return }
+      const r = await mod.ambilStokYH({ kunciAsli: s.kunciAsli, namaYH: s.namaYH, ukuran: s.ukuran, pcs, orderNumber: order.orderNumber, customer: order.customerName, oleh: p.name, idKeluar: idKeluarYH(i, sudahSegar, 'm') })
       const catat = { idx: i, nama: it.name, varian: it.varian || '', namaYH: s.namaYH, ukuran: s.ukuran, pcs, idKeluarYH: r.idKeluar, tgl: r.tgl, oleh: p.name, olehUid: p.id, at: new Date().toISOString() }
       await updateDoc(doc(db, 'orders', orderId), { ambilStokYH: arrayUnion(catat), updatedAt: Timestamp.now() })
       order.ambilStokYH = [...(order.ambilStokYH || []), catat]
       isiStokYH(p)
-    } catch (e) { alert('Gagal mengambil stok: ' + e.message) }
+    } catch (e) { alert(e.dobel ? 'Pengambilan ini sudah tercatat (tombol tertekan dua kali) — tidak diambil lagi.' : 'Gagal mengambil stok: ' + e.message); if (e.dobel) isiStokYH(getProfile()) }
   }
 
   function renderPaymentInfoBlock(order, sisa, isPaid) {
