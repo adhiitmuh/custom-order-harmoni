@@ -1299,30 +1299,40 @@ async function handleYhAmbilStok(request, env) {
   if (pcs < 1 || pcs > 10000 || !kunci.includes('||') || kunci.length > 200) return json({ error: 'Data tidak valid' }, 400)
   const token = await getFirebaseToken(env, env.YH_SERVICE_ACCOUNT_KEY)
   const DOCS = `projects/${YH_PROJECT_ID}/databases/(default)/documents`
-  const cur = await firestoreGet(YH_PROJECT_ID, token, 'config/stok')
-  const ada = +(parseFields(cur?.fields || {})[kunci] || 0)
-  if (ada < pcs) return json({ error: `Stok YH hanya ${ada} pcs` }, 409)
   const now = new Date().toISOString(), tgl = now.slice(0, 10)
   // Nomor Stok Keluar dari Custom Order dibuat tetap per (order, baris, jumlah sudah diambil) → permintaan dobel ditolak (exists:false)
   const idKeluar = /^co_[a-z0-9]{6,40}$/.test(String(b.idKeluar || '')) ? String(b.idKeluar) : 'co_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   const str = v => ({ stringValue: String(v ?? '') })
   const fp = '`' + kunci.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`'
-  const writes = [
-    { transform: { document: `${DOCS}/config/stok`, fieldTransforms: [{ fieldPath: fp, increment: { integerValue: String(-pcs) } }] } },
-    { update: { name: `${DOCS}/keluar/${idKeluar}`, fields: {
+  const keluarBaru = { update: { name: `${DOCS}/keluar/${idKeluar}`, fields: {
       tujuan: str('Custom Order' + (b.customer ? ' — ' + String(b.customer).slice(0, 80) : '')), order: str(String(b.orderNumber || '').slice(0, 40)), tanggal: str(tgl),
       ket: str(`Diambil dari Custom Order oleh ${staff.name || staff.nama || '-'}`), fotos: { arrayValue: {} },
       items: { arrayValue: { values: [{ mapValue: { fields: { nama: str(b.namaYH), ukuran: str(b.ukuran), pcs: { integerValue: String(pcs) } } } }] } },
       totalPcs: { integerValue: String(pcs) }, sumber: str('custom-order'), createdByNama: str(staff.name || staff.nama || ''), createdAt: { timestampValue: now } } },
-      currentDocument: { exists: false } },
-  ]
-  const r = await fetch(`https://firestore.googleapis.com/v1/${DOCS}:commit`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) })
-  if (!r.ok) {
+      currentDocument: { exists: false } }
+  // Cek stok + potong dalam satu commit dengan syarat dokumen stok belum berubah sejak dibaca (updateTime).
+  // Ada yang menyimpan di sela-sela → ulangi baca. Dua pengambilan bersamaan tidak bisa membuat stok minus.
+  for (let coba = 0; coba < 4; coba++) {
+    const cur = await firestoreGet(YH_PROJECT_ID, token, 'config/stok')
+    const ada = +(parseFields(cur?.fields || {})[kunci] || 0)
+    if (ada < pcs) return json({ error: `Stok YH hanya ${ada} pcs` }, 409)
+    const writes = [
+      { transform: { document: `${DOCS}/config/stok`, fieldTransforms: [{ fieldPath: fp, increment: { integerValue: String(-pcs) } }] }, ...(cur?.updateTime ? { currentDocument: { updateTime: cur.updateTime } } : {}) },
+      keluarBaru,
+    ]
+    const r = await fetch(`https://firestore.googleapis.com/v1/${DOCS}:commit`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) })
+    if (r.ok) return json({ ok: true, idKeluar, tgl })
     const t = await r.text().catch(() => '')
-    if (r.status === 409 || /ALREADY_EXISTS|FAILED_PRECONDITION/.test(t)) return json({ error: 'Pengambilan ini sudah tercatat — dobel dicegah', dobel: true }, 409)
+    if (r.status === 409 || /ALREADY_EXISTS/.test(t)) return json({ error: 'Pengambilan ini sudah tercatat — dobel dicegah', dobel: true }, 409)
+    if (/FAILED_PRECONDITION/.test(t)) {
+      // updateTime berubah (orang lain menyimpan) ATAU Stok Keluar ini sudah ada → cek yang kedua
+      const sudah = await firestoreGet(YH_PROJECT_ID, token, `keluar/${idKeluar}`)
+      if (sudah?.fields) return json({ error: 'Pengambilan ini sudah tercatat — dobel dicegah', dobel: true }, 409)
+      await new Promise(z => setTimeout(z, 150 + Math.random() * 250)); continue
+    }
     return json({ error: 'Gagal mencatat di YH (' + r.status + ')' }, 502)
   }
-  return json({ ok: true, idKeluar, tgl })
+  return json({ error: 'Stok YH sedang sibuk diubah — coba lagi' }, 429)
 }
 
 // Batalkan pengambilan stok YH yang salah (Owner): hapus Stok Keluar co_… + kembalikan stok, atomik
