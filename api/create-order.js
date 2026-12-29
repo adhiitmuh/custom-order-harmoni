@@ -1244,7 +1244,7 @@ async function createYhCustomToken(env, staff) {
   return `${header}.${payload}.${btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}`
 }
 async function handleYhToken(request, env) {
-  const { staff, err } = await authYh(request, env); if (err) return err
+  const { staff, err } = await authYh(request, env, true); if (err) return err
   if (!env.YH_SERVICE_ACCOUNT_KEY) return json({ error: 'YH_SERVICE_ACCOUNT_KEY belum diatur', belumDiatur: true }, 503)
   return json({ token: await createYhCustomToken(env, staff), role: staff.role })
 }
@@ -2059,30 +2059,36 @@ async function getYhStaff(idToken, firebaseUser) {
   if (p.role === 'owner') return { uid, role: 'admin', nama: p.nama || '' }
   const app = p.apps?.yhk
   if (!app?.akses) return null
-  return { uid, role: app.role === 'admin' ? 'admin' : 'staff', nama: p.nama || '' }
+  return { uid, role: app.role === 'admin' ? 'admin' : app.role === 'penjahit' ? 'penjahit' : 'staff', nama: p.nama || '' }
 }
-async function authYh(request, env) {
+// baca=true: endpoint baca-saja (daftar order, stok, token). Peran 'penjahit' (YH) hanya boleh baca.
+async function authYh(request, env, baca = false) {
   const idToken = request.headers.get('Authorization')?.replace('Bearer ', '').trim()
   if (!idToken) return { err: json({ error: 'Authorization required' }, 401) }
   const fu = await verifyFirebaseIdToken(idToken, env)
   if (!fu) return { err: json({ error: 'Sesi login habis — muat ulang halaman' }, 401) }
   const staff = await getYhStaff(idToken, fu)
   if (!staff) return { err: json({ error: 'Akun tidak punya akses Sistem Produksi YH' }, 403) }
+  if (staff.role === 'penjahit' && !baca) return { err: json({ error: 'Akun penjahit hanya bisa melihat order' }, 403) }
   return { staff }
 }
 const YH_SELESAI = ['done', 'delivered', 'cancelled', 'draft']
 async function handleYhOrders(request, env) {
-  const { err } = await authYh(request, env); if (err) return err
+  const { err } = await authYh(request, env, true); if (err) return err
+  const sensor = x => String(x || '').replace(/(\+?62|0)8[\d\s-]{7,13}/g, '[nomor disembunyikan]').slice(0, 1000)
   const token = await getFirebaseToken(env)
   const docs = await firestoreQuery(env.FIREBASE_PROJECT_ID, token, 'orders', [{ field: 'division', op: 'EQUAL', value: 'konveksi' }])
   const orders = docs.map(r => {
     const o = parseFields(r.document.fields || {})
-    const items = (Array.isArray(o.orderItems) ? o.orderItems : []).map(i => ({ name: String(i.name || ''), qty: Number(i.qty) || 0 })).filter(i => i.name)
+    // Tanpa harga/modal/kontak: aman dilihat penjahit (gambar desain, item, ukuran, catatan)
+    const items = (Array.isArray(o.orderItems) ? o.orderItems : []).map(i => ({ name: String(i.name || ''), qty: Number(i.qty) || 0,
+      varian: String(i.varian || ''), ukuran: i.ukuran || i.sizes || null, namaCustom: i.namaCustom || null, notes: sensor(i.notes || i.catatan || i.note || '') })).filter(i => i.name)
     return {
       id: r.document.name.split('/').pop(), orderNumber: o.orderNumber || '', customerName: o.customerName || '',
       status: o.status || '', dueDate: o.dueDate || '', items, totalQty: items.reduce((t, i) => t + i.qty, 0),
       sizeBreakdown: o.sizeBreakdown && typeof o.sizeBreakdown === 'object' ? o.sizeBreakdown : null,
       progressPercentage: Number(o.progressPercentage) || 0, priceApprovalStatus: o.priceApprovalStatus || '',
+      designFiles: (Array.isArray(o.designFiles) ? o.designFiles : []).filter(f => /^https:\/\//.test(String(f))).slice(0, 30), notes: sensor(o.notes),
     }
   }).filter(o => !YH_SELESAI.includes(o.status))
     .sort((a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')))

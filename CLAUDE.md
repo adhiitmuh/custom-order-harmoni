@@ -89,7 +89,7 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 - `laporan-chat.html`: Owner semua (+ konsultasi tanpa order, pengaturan); Pemilik Divisi hanya divisinya, Kepala Cabang hanya lokasinya (rules `bacaLaporanChat`, query per `division`/`lokasiId`). `chat_flags` menyimpan `division`+`lokasiId` (flag lama tanpa field = hanya Owner).
 
 ## Worker (`api/create-order.js`)
-`/custom-token`, `/cek-pin`, `/set-pin` (Owner), `/supplier-order`, `/price-list-save`, `/create-order`, `/create-order-from-chat`, `/get-order`, `/update-status`, `/notify-cs` (increment `unreadCustomerChat`), `/send-chat-reply`, `/start-consultation`, `/knowledge`, `/qris-img`, `/backup`·`/backups`·`/trigger-backup`, `/trigger-deadline-check`, endpoint order Konveksi untuk YH. Secrets lewat `wrangler secret put` — jangan pernah ditempel di chat/commit.
+`/custom-token`, `/cek-pin`, `/set-pin` (Owner), `/supplier-order`, `/price-list-save`, `/create-order`, `/create-order-from-chat`, `/get-order`, `/update-status`, `/notify-cs` (increment `unreadCustomerChat`), `/send-chat-reply`, `/start-consultation`, `/knowledge`, `/qris-img`, `/backup`·`/backups`·`/trigger-backup`, `/trigger-deadline-check`, endpoint order Konveksi untuk YH (`/yh/orders` ikut `designFiles`, `notes`, item varian/ukuran/namaCustom/notes — tanpa harga/kontak, HP disamarkan; peran YH `penjahit` hanya boleh endpoint baca: `authYh(req, env, true)`). Secrets lewat `wrangler secret put` — jangan pernah ditempel di chat/commit.
 
 ## Model bisnis
 - Divisi = usaha mandiri anggota keluarga (pemilik di `divisions.pemilik`); menentukan `priceModal`. Pusat/Cabang/Titik = titik terima order & pembayaran.
