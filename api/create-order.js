@@ -133,6 +133,15 @@ export default {
     // Link chat per divisi/lokasi (dipasang di Pesan Sambutan WA toko): customer memulai konsultasi sendiri
     if (request.method === 'GET' && url.pathname === '/mulai-chat') return handleMulaiChatInfo(url, env)
     if (request.method === 'POST' && url.pathname === '/mulai-chat') return handleMulaiChat(request, env)
+    // Arsip WhatsApp (coexistence): Meta mengirim salinan pesan; Worker hanya menyimpan, tidak mengirim WA
+    if (url.pathname === '/wa/webhook') {
+      if (request.method === 'GET') return waVerifikasi(url, env)
+      if (request.method === 'POST') return handleWaWebhook(request, env, ctx)
+    }
+    if (request.method === 'GET' && url.pathname === '/wa/status') return handleWaStatus(request, env, url)
+    if (request.method === 'POST' && url.pathname === '/wa/sambung') return handleWaSambung(request, env)
+    if (request.method === 'POST' && url.pathname === '/wa/sinkron') return handleWaSinkron(request, env)
+    if (request.method === 'GET' && url.pathname === '/wa/media') return handleWaMedia(request, env, url)
     // Halaman supplier: data pesanan versi bersih (tanpa harga, kontak & nama customer)
     if (request.method === 'GET' && url.pathname === '/supplier-order') return handleSupplierOrder(url, env)
 
@@ -1622,7 +1631,7 @@ async function handleBackupRequest(request, url, env, token) {
   // GET /backups — list semua backup
   if (request.method === 'GET' && url.pathname === '/backups') {
     if (!env.BACKUP_BUCKET) return json({ error: 'R2 bucket belum dikonfigurasi' }, 503)
-    const list = await env.BACKUP_BUCKET.list()
+    const list = await env.BACKUP_BUCKET.list({ prefix: 'backup-' })
     const backups = (list.objects || [])
       .sort((a, b) => new Date(b.uploaded) - new Date(a.uploaded))
       .map(o => ({ key: o.key, size: o.size, uploadedAt: o.uploaded }))
@@ -1680,7 +1689,7 @@ async function runBackup(env, token) {
   console.log(`Backup selesai: ${key} (${totalDocs} dokumen)`)
 
   // Hapus backup lama — simpan hanya BACKUP_RETAIN terakhir
-  const list = await env.BACKUP_BUCKET.list()
+  const list = await env.BACKUP_BUCKET.list({ prefix: 'backup-' })   // jangan sentuh wa-media/
   const sorted = (list.objects || []).sort((a, b) => new Date(a.uploaded) - new Date(b.uploaded))
   if (sorted.length > BACKUP_RETAIN) {
     for (const obj of sorted.slice(0, sorted.length - BACKUP_RETAIN)) {
@@ -2651,4 +2660,308 @@ function penjawabCocok(p, jalur) {
   if (jalur.ke === 'lokasi') return ['cs', 'manager'].includes(p.role) && !!p.lokasiId && p.lokasiId === jalur.lokasiId
   const diPusat = p.lokasiTipe ? p.lokasiTipe === 'pusat' : !p.lokasiId
   return (p.role === 'cs' && diPusat && !(p.merangkapProduction && divs.length)) || (p.role === 'manager' && diPusat)
+}
+
+// ── ARSIP WHATSAPP (Coexistence: nomor tetap dipakai di aplikasi WA Business + salinan ke sistem) ──
+// Meta mengirim salinan setiap pesan (masuk dari customer, keluar dari HP/WA Web toko, riwayat 6 bulan)
+// ke /wa/webhook. Worker HANYA menyimpan — tidak pernah mengirim WA. Data khusus Owner:
+//   wa_chat/{pnid}_{customer}  ringkasan percakapan     wa_pesan/{m<hash wamid>}  isi pesan (tidak bisa dihapus admin)
+//   wa_nomor/{pnid}            nomor toko tersambung      wa_rahasia/{wabaId}        token bisnis (rules: tertutup)
+//   wa_log/{auto}              account_update             media → R2 BACKUP_BUCKET  wa-media/{pnid}/{docId}
+// Secret Cloudflare: WA_APP_SECRET (verifikasi tanda tangan & tukar kode), WA_VERIFY_TOKEN (verifikasi webhook),
+// WA_TOKEN opsional (token system user permanen). App ID & Configuration ID di settings/wa_meta (bukan rahasia).
+const WA_GRAPH = 'v27.0'
+const WA_MEDIA_MAKS = 16 * 1024 * 1024
+const waDigit = s => String(s || '').replace(/\D/g, '')
+const waIdAman = s => String(s || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80)
+const waChatId = (pnid, cust) => waIdAman(pnid) + '_' + waIdAman(cust)
+const waDocId = async wamid => 'm' + (await sha256Hex(String(wamid))).slice(0, 40)
+const waDocName = (pid, path) => `projects/${pid}/databases/(default)/documents/${path}`
+
+function waVerifikasi(url, env) {
+  if (!env.WA_VERIFY_TOKEN) return new Response('WA_VERIFY_TOKEN belum dipasang', { status: 503 })
+  const p = url.searchParams
+  if (p.get('hub.mode') === 'subscribe' && p.get('hub.verify_token') === env.WA_VERIFY_TOKEN && p.get('hub.challenge'))
+    return new Response(p.get('hub.challenge'), { headers: { 'Content-Type': 'text/plain' } })
+  return new Response('Forbidden', { status: 403 })
+}
+async function waTandaTanganSah(buf, sig, secret) {
+  const m = /^sha256=([0-9a-f]{64})$/i.exec(sig || ''); if (!m) return false
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const hex = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, buf))].map(b => b.toString(16).padStart(2, '0')).join('')
+  const b = m[1].toLowerCase(); let d = 0
+  for (let i = 0; i < 64; i++) d |= hex.charCodeAt(i) ^ b.charCodeAt(i)
+  return d === 0
+}
+async function handleWaWebhook(request, env, ctx) {
+  if (!env.WA_APP_SECRET) return new Response('WA_APP_SECRET belum dipasang', { status: 503 })
+  const buf = await request.arrayBuffer()
+  if (!await waTandaTanganSah(buf, request.headers.get('X-Hub-Signature-256'), env.WA_APP_SECRET)) return new Response('Tanda tangan tidak sah', { status: 401 })
+  let body; try { body = JSON.parse(new TextDecoder().decode(buf)) } catch { return new Response('JSON tidak valid', { status: 400 }) }
+  ctx.waitUntil(prosesWaWebhook(body, env).catch(e => console.error('wa-webhook', e)))
+  return new Response('OK')
+}
+
+// Tanda bahaya pada pesan KELUAR (dari admin): pola curiga + nomor/rekening yang bukan milik toko
+const POLA_REK = /\b(bca|bri|bni|mandiri|bsi|btn|cimb|permata|danamon|jago|seabank|blu|dana|ovo|gopay|shopeepay|rek(ening)?|norek|no\.?\s*rek|a\.?n\.?)\b/i
+function waTandaBahaya(teks, putih) {
+  let t = String(teks || '')
+  if (!t.trim()) return null
+  const angkaPutih = (putih || []).map(waDigit).filter(x => x.length >= 6)
+  const bersih = t.replace(/[\d][\d\s.-]{5,}\d/g, s => { const d = waDigit(s); return angkaPutih.some(p => d.includes(p) || p.includes(d)) ? ' ' : s })
+  const a = cekCuriga(bersih); if (a) return a
+  if (POLA_REK.test(bersih) && /\d{8,}/.test(bersih.replace(/[\s.-]/g, ''))) return 'Menyebut rekening / e-wallet yang bukan rekening resmi'
+  if (/\b(cash|tunai|bayar\s*(langsung|ke\s*saya|ke\s*aku)|cod\s*(ke|sama)\s*(saya|aku))\b/i.test(bersih)) return 'Ajakan bayar tunai / langsung ke admin'
+  return null
+}
+// "… - Rina" / "~Rina" di akhir pesan keluar = tanda tangan admin (satu nomor dipakai beberapa admin)
+const waTtd = teks => (/(?:^|\s)[-~–—]\s*([A-Za-z][A-Za-z.]{1,19})\s*$/.exec(String(teks || '').trim()) || [])[1] || ''
+
+function waIsiPesan(m) {
+  const t = m.type || ''
+  const o = m[t] || {}
+  const media = ['image', 'video', 'audio', 'document', 'sticker'].includes(t) ? { id: o.id || '', mime: o.mime_type || '', nama: o.filename || '', caption: o.caption || '' } : null
+  let teks = ''
+  if (t === 'text') teks = o.body || ''
+  else if (media) teks = o.caption || ''
+  else if (t === 'location') teks = `📍 ${o.name || ''} ${o.address || ''} (${o.latitude},${o.longitude})`.trim()
+  else if (t === 'contacts') teks = '👤 Kontak: ' + (m.contacts || []).map(c => (c.name?.formatted_name || '') + ' ' + (c.phones || []).map(p => p.phone).join('/')).join(', ')
+  else if (t === 'reaction') teks = (o.emoji || '') + ' (reaksi)'
+  else if (t === 'button') teks = m.button?.text || ''
+  else if (t === 'interactive') teks = o.button_reply?.title || o.list_reply?.title || o.nfm_reply?.body || ''
+  else if (t === 'order') teks = '🛒 Pesanan katalog: ' + (o.product_items || []).map(p => `${p.product_retailer_id} ×${p.quantity}`).join(', ')
+  else if (t === 'unsupported') teks = '[jenis pesan tidak didukung]'
+  return { tipe: t, teks: String(teks).slice(0, 8000), media }
+}
+
+async function waToken(env, pid, token, wabaId) {
+  if (env.WA_TOKEN) return env.WA_TOKEN
+  const d = wabaId ? await firestoreGet(pid, token, `wa_rahasia/${waIdAman(wabaId)}`) : null
+  return d?.fields ? parseFields(d.fields).token : ''
+}
+async function waGraph(path, tokenWa, opts = {}) {
+  const r = await fetch(`https://graph.facebook.com/${WA_GRAPH}/${path}`, { ...opts, headers: { Authorization: `Bearer ${tokenWa}`, ...(opts.body ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) } })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok || j.error) throw new Error(j.error?.message || ('HTTP ' + r.status))
+  return j
+}
+async function firestoreCommit(pid, token, writes) {
+  for (let i = 0; i < writes.length; i += 400) {
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:commit`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes: writes.slice(i, i + 400) }),
+    })
+    if (!r.ok) throw new Error('commit: ' + (await r.text()).slice(0, 300))
+  }
+}
+const waTulis = (pid, path, obj, transforms) => ({
+  update: { name: waDocName(pid, path), fields: fsFields(obj) },
+  updateMask: { fieldPaths: Object.keys(obj).map(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : '`' + k + '`') },
+  ...(transforms?.length ? { updateTransforms: transforms } : {}),
+})
+// Satu dokumen hanya ditulis sekali per commit: gabungkan field, mask & transform (yang terakhir menang; max/min digabung)
+function waGabungTulis(writes) {
+  const per = new Map()
+  for (const w of writes) {
+    const n = w.update.name, g = per.get(n)
+    if (!g) { per.set(n, { update: { name: n, fields: { ...w.update.fields } }, updateMask: { fieldPaths: [...w.updateMask.fieldPaths] }, updateTransforms: [...(w.updateTransforms || [])] }); continue }
+    Object.assign(g.update.fields, w.update.fields)
+    g.updateMask.fieldPaths = [...new Set([...g.updateMask.fieldPaths, ...w.updateMask.fieldPaths])]
+    for (const t of w.updateTransforms || []) {
+      const ada = g.updateTransforms.find(x => x.fieldPath === t.fieldPath && !!x.maximum === !!t.maximum)
+      if (!ada) g.updateTransforms.push(t)
+      else if (t.maximum) ada.maximum.integerValue = String(Math.max(+ada.maximum.integerValue, +t.maximum.integerValue))
+      else if (t.minimum) ada.minimum.integerValue = String(Math.min(+ada.minimum.integerValue, +t.minimum.integerValue))
+    }
+  }
+  return [...per.values()].map(w => w.updateTransforms.length ? w : { update: w.update, updateMask: w.updateMask })
+}
+const waMax = (f, n) => ({ fieldPath: f, maximum: { integerValue: String(Math.round(n)) } })
+const waMin = (f, n) => ({ fieldPath: f, minimum: { integerValue: String(Math.round(n)) } })
+
+async function prosesWaWebhook(body, env) {
+  if (body?.object !== 'whatsapp_business_account') return
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const metaDoc = await firestoreGet(pid, token, 'settings/wa_meta')
+  const meta = metaDoc?.fields ? parseFields(metaDoc.fields) : {}
+  const putihDasar = Array.isArray(meta.putih) ? meta.putih : []
+  const pesan = [], chat = {}, lain = [], unduh = []
+  const tambahChat = (id, dasar, isi) => {
+    const c = chat[id] = chat[id] || { dasar: {}, max: {}, min: {}, live: null }
+    Object.assign(c.dasar, dasar)
+    for (const [k, v] of Object.entries(isi.max || {})) c.max[k] = Math.max(c.max[k] || 0, v)
+    for (const [k, v] of Object.entries(isi.min || {})) c.min[k] = Math.min(c.min[k] ?? Infinity, v)
+    if (isi.live && (!c.live || isi.live.lastAtMs >= c.live.lastAtMs)) c.live = isi.live
+  }
+  const catat = async (kt, m, arah, cust, namaWa, sumber) => {
+    if (!m?.id || !cust) return
+    const atMs = (+m.timestamp || Math.floor(Date.now() / 1000)) * 1000
+    const chatId = waChatId(kt.pnid, cust)
+    const dasarChat = { pnid: kt.pnid, nomorToko: kt.nomorToko, customer: String(cust), ...(namaWa ? { namaWa } : {}) }
+    if (m.type === 'edit' || m.type === 'revoke') {
+      const asli = m.edit?.original_message_id || m.revoke?.original_message_id; if (!asli) return
+      const ubah = m.type === 'edit'
+        ? { diedit: true, teksEdit: waIsiPesan(m.edit.message || {}).teks, editAtMs: atMs }
+        : { ditarik: true, ditarikAtMs: atMs, ditarikOleh: arah === 'masuk' ? 'customer' : 'toko' }
+      pesan.push(waTulis(pid, `wa_pesan/${await waDocId(asli)}`, { chatId, pnid: kt.pnid, customer: String(cust), wamid: asli, ...ubah }))
+      tambahChat(chatId, dasarChat, { max: { lastAtMs: atMs, ...(ubah.ditarik ? { ditarikMs: atMs } : {}) } })
+      return
+    }
+    const isi = waIsiPesan(m), docId = await waDocId(m.id)
+    const placeholder = m.type === 'media_placeholder'
+    const flag = arah === 'keluar' ? waTandaBahaya(isi.teks, [...putihDasar, kt.nomorToko]) : null
+    const ttd = arah === 'keluar' ? waTtd(isi.teks) : ''
+    const doc = { chatId, pnid: kt.pnid, nomorToko: kt.nomorToko, customer: String(cust), wamid: m.id, arah, sumber, atMs, at: new Date(atMs),
+      ...(placeholder ? { placeholder: true } : { tipe: isi.tipe, teks: isi.teks, media: isi.media, adaFlag: !!flag, flag: flag || '', ttd }),
+      ...(m.history_context?.status ? { statusRiwayat: m.history_context.status } : {}) }
+    pesan.push(waTulis(pid, `wa_pesan/${docId}`, doc))
+    if (isi.media?.id) unduh.push({ docId, mediaId: isi.media.id, pnid: kt.pnid, wabaId: kt.wabaId })
+    tambahChat(chatId, dasarChat, {
+      max: { lastAtMs: atMs, [arah === 'masuk' ? 'lastMasukMs' : 'lastKeluarMs']: atMs, ...(flag ? { flagMs: atMs } : {}) },
+      min: { pertamaMs: atMs },
+      live: sumber !== 'riwayat' && !placeholder ? { lastAtMs: atMs, lastTeks: (isi.teks || (isi.media ? '📎 ' + isi.tipe : '')).slice(0, 160), lastArah: arah } : null,
+    })
+  }
+  for (const e of body.entry || []) for (const ch of e.changes || []) {
+    const v = ch.value || {}, f = ch.field
+    const kt = { pnid: v.metadata?.phone_number_id || '', nomorToko: v.metadata?.display_phone_number || '', wabaId: e.id || '' }
+    if (f === 'account_update' || f === 'account_offboarded' || f === 'account_reconnected') {
+      lain.push({ log: { field: f, wabaId: kt.wabaId, event: v.event || '', ringkas: JSON.stringify(v).slice(0, 1500), at: new Date() } }); continue
+    }
+    if (!kt.pnid) continue
+    const tokoD = waDigit(kt.nomorToko)
+    if (f === 'messages') {
+      const nama = {}; (v.contacts || []).forEach(c => { nama[c.wa_id || c.user_id] = c.profile?.name || c.profile?.username || '' })
+      for (const m of v.messages || []) { const c = m.from || m.from_user_id; await catat(kt, m, 'masuk', c, nama[c], 'langsung') }
+      for (const m of v.message_echoes || []) await catat(kt, m, 'keluar', m.to || m.to_user_id, '', 'aplikasi')
+    } else if (f === 'smb_message_echoes') {
+      for (const m of v.message_echoes || []) await catat(kt, m, 'keluar', m.to || m.to_user_id, '', 'aplikasi')
+    } else if (f === 'history') {
+      for (const h of v.history || []) {
+        if (h.errors?.length) { lain.push({ nomor: kt.pnid, ubah: { riwayatDitolak: true, riwayatError: String(h.errors[0].message || h.errors[0].title || '').slice(0, 300) } }); continue }
+        for (const th of h.threads || []) for (const m of th.messages || []) await catat(kt, m, waDigit(m.from) === tokoD ? 'keluar' : 'masuk', th.id, '', 'riwayat')
+        if (h.metadata?.progress != null) lain.push({ nomor: kt.pnid, max: { riwayatProgress: +h.metadata.progress || 0 } })
+      }
+      for (const m of v.message_echoes || []) { const kel = waDigit(m.from) === tokoD; await catat(kt, m, kel ? 'keluar' : 'masuk', kel ? (m.to || m.to_user_id) : (m.from || m.from_user_id), '', 'riwayat') }
+    } else if (f === 'smb_app_state_sync') {
+      for (const s of v.state_sync || []) {
+        const c = s.contact || {}, id = c.phone_number || c.user_id; if (s.type !== 'contact' || !id) continue
+        tambahChat(waChatId(kt.pnid, id), { pnid: kt.pnid, nomorToko: kt.nomorToko, customer: String(id), namaKontak: s.action === 'remove' ? '' : (c.full_name || c.first_name || c.username || '') }, {})
+      }
+    }
+  }
+  const writes = [...pesan]
+  for (const [id, c] of Object.entries(chat)) {
+    const d = { ...c.dasar, ...(c.live ? { lastTeks: c.live.lastTeks, lastArah: c.live.lastArah } : {}) }
+    writes.push(waTulis(pid, `wa_chat/${id}`, d, [...Object.entries(c.max).map(([k, n]) => waMax(k, n)), ...Object.entries(c.min).filter(([, n]) => isFinite(n)).map(([k, n]) => waMin(k, n))]))
+  }
+  for (const x of lain) {
+    if (x.nomor && x.ubah) writes.push(waTulis(pid, `wa_nomor/${waIdAman(x.nomor)}`, x.ubah))
+    if (x.nomor && x.max) writes.push(waTulis(pid, `wa_nomor/${waIdAman(x.nomor)}`, {}, Object.entries(x.max).map(([k, n]) => waMax(k, n))))
+  }
+  await firestoreCommit(pid, token, waGabungTulis(writes))
+  for (const x of lain) if (x.log) await firestoreAdd(pid, token, 'wa_log', x.log)
+  // Unduh foto/dokumen segera (tautan media Meta hanya berlaku sementara); sisanya diunduh saat Owner membuka
+  if (env.BACKUP_BUCKET) for (const u of unduh.slice(0, 15)) await waUnduhMedia(env, pid, token, u).catch(e => console.error('wa-media', e.message))
+}
+
+async function waUnduhMedia(env, pid, token, { docId, mediaId, pnid, wabaId }) {
+  const tWa = await waToken(env, pid, token, wabaId); if (!tWa) throw new Error('token WA belum ada')
+  const info = await waGraph(encodeURIComponent(mediaId), tWa)
+  if (+info.file_size > WA_MEDIA_MAKS) { await firestorePatch(pid, token, `wa_pesan/${docId}`, { mediaTerlaluBesar: +info.file_size }); return null }
+  const r = await fetch(info.url, { headers: { Authorization: `Bearer ${tWa}` } })
+  if (!r.ok) throw new Error('unduh media HTTP ' + r.status)
+  const isi = await r.arrayBuffer(); if (isi.byteLength > WA_MEDIA_MAKS) return null
+  const key = `wa-media/${waIdAman(pnid)}/${docId}`
+  await env.BACKUP_BUCKET.put(key, isi, { httpMetadata: { contentType: info.mime_type || 'application/octet-stream' } })
+  await firestorePatch(pid, token, `wa_pesan/${docId}`, { mediaR2: key, mediaUkuran: isi.byteLength })
+  return { key, isi, mime: info.mime_type }
+}
+
+async function waOwner(request, env) {
+  const s = await staffDariRequest(request, env)
+  return s?.role === 'owner' ? s : null
+}
+// Status pemasangan untuk halaman Arsip WA (tanpa membuka nilai rahasia)
+async function handleWaStatus(request, env, url) {
+  if (!await waOwner(request, env)) return json({ error: 'Khusus Owner' }, 403)
+  return json({ appSecret: !!env.WA_APP_SECRET, verifyToken: !!env.WA_VERIFY_TOKEN, tokenTetap: !!env.WA_TOKEN, r2: !!env.BACKUP_BUCKET,
+    webhookUrl: `${url.origin}/wa/webhook`, graph: WA_GRAPH })
+}
+// Selesai Embedded Signup (Owner menyambungkan nomor WA Business): tukar kode → token, langganan webhook, sinkron kontak & riwayat
+async function handleWaSambung(request, env) {
+  const owner = await waOwner(request, env); if (!owner) return json({ error: 'Khusus Owner' }, 403)
+  if (!env.WA_APP_SECRET) return json({ error: 'WA_APP_SECRET belum dipasang di Cloudflare' }, 503)
+  const b = await request.json().catch(() => null)
+  const wabaId = waDigit(b?.wabaId), code = String(b?.code || '')
+  let pnid = waDigit(b?.phoneNumberId)   // pada alur coexistence Meta bisa hanya mengirim waba_id → dicari di bawah
+  if (!wabaId || !code || code.length > 2000) return json({ error: 'Data sambungan tidak lengkap (kode / WABA ID)' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const metaDoc = await firestoreGet(pid, token, 'settings/wa_meta')
+  const appId = metaDoc?.fields ? parseFields(metaDoc.fields).appId : ''
+  if (!appId) return json({ error: 'App ID belum diisi di Arsip WA → Sambungkan' }, 400)
+  const langkah = []
+  try {
+    const tk = await fetch(`https://graph.facebook.com/${WA_GRAPH}/oauth/access_token?` + new URLSearchParams({ client_id: appId, client_secret: env.WA_APP_SECRET, code }))
+    const tj = await tk.json().catch(() => ({}))
+    if (!tj.access_token) throw new Error('Tukar kode gagal: ' + (tj.error?.message || tk.status))
+    await firestoreSet(pid, token, `wa_rahasia/${wabaId}`, fsFields({ token: tj.access_token, at: new Date(), oleh: owner.nama || owner.uid }))
+    langkah.push('token')
+    await waGraph(`${wabaId}/subscribed_apps`, tj.access_token, { method: 'POST' }); langkah.push('webhook')
+    if (!pnid) {
+      const daftar = (await waGraph(`${wabaId}/phone_numbers?fields=id,display_phone_number,is_on_biz_app`, tj.access_token)).data || []
+      pnid = waDigit((daftar.find(x => x.is_on_biz_app) || daftar[0] || {}).id)
+      if (!pnid) throw new Error('Nomor WhatsApp di akun ini tidak ditemukan')
+    }
+    const info = await waGraph(`${pnid}?fields=display_phone_number,verified_name,is_on_biz_app,platform_type`, tj.access_token)
+    const ada = await firestoreGet(pid, token, `wa_nomor/${pnid}`)
+    const lama = ada?.fields ? parseFields(ada.fields) : {}
+    const data = { pnid, wabaId, nomor: info.display_phone_number || '', namaBisnis: info.verified_name || '', diAplikasi: info.is_on_biz_app === true, platform: info.platform_type || '',
+      tersambungAt: new Date(), tersambungOleh: owner.nama || owner.uid, aktif: true }
+    await firestorePatch(pid, token, `wa_nomor/${pnid}`, data)
+    // Sinkron kontak & riwayat hanya boleh sekali per penyambungan (batas 24 jam setelah tersambung)
+    for (const [jenis, kunci] of [['smb_app_state_sync', 'kontakReq'], ['history', 'riwayatReq']]) {
+      if (lama[kunci] && lama.wabaId === wabaId) { langkah.push(kunci + ':sudah'); continue }
+      try { const r = await waGraph(`${pnid}/smb_app_data`, tj.access_token, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', sync_type: jenis }) })
+        await firestorePatch(pid, token, `wa_nomor/${pnid}`, { [kunci]: r.request_id || 'ok', [kunci + 'At']: new Date() }); langkah.push(kunci)
+      } catch (e) { await firestorePatch(pid, token, `wa_nomor/${pnid}`, { [kunci + 'Error']: e.message.slice(0, 300) }); langkah.push(kunci + ':gagal ' + e.message) }
+    }
+    return json({ success: true, nomor: data.nomor, namaBisnis: data.namaBisnis, diAplikasi: data.diAplikasi, langkah })
+  } catch (e) {
+    return json({ error: e.message, langkah }, 502)
+  }
+}
+// Ulangi sinkron yang gagal (masih dalam 24 jam setelah tersambung)
+async function handleWaSinkron(request, env) {
+  if (!await waOwner(request, env)) return json({ error: 'Khusus Owner' }, 403)
+  const b = await request.json().catch(() => null), pnid = waDigit(b?.pnid)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const d = await firestoreGet(pid, token, `wa_nomor/${pnid}`); if (!d?.fields) return json({ error: 'Nomor tidak ditemukan' }, 404)
+  const n = parseFields(d.fields), tWa = await waToken(env, pid, token, n.wabaId)
+  const hasil = []
+  for (const [jenis, kunci] of [['smb_app_state_sync', 'kontakReq'], ['history', 'riwayatReq']]) {
+    if (n[kunci]) { hasil.push(kunci + ': sudah'); continue }
+    try { const r = await waGraph(`${pnid}/smb_app_data`, tWa, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', sync_type: jenis }) })
+      await firestorePatch(pid, token, `wa_nomor/${pnid}`, { [kunci]: r.request_id || 'ok', [kunci + 'At']: new Date(), [kunci + 'Error']: '' }); hasil.push(kunci + ': ok')
+    } catch (e) { hasil.push(kunci + ': ' + e.message) }
+  }
+  return json({ success: true, hasil })
+}
+// Foto/dokumen/suara dari arsip (Owner): dari R2, atau diunduh dari Meta saat dibuka pertama kali
+async function handleWaMedia(request, env, url) {
+  if (!await waOwner(request, env)) return json({ error: 'Khusus Owner' }, 403)
+  const id = url.searchParams.get('id') || ''
+  if (!/^m[0-9a-f]{40}$/.test(id)) return json({ error: 'id tidak valid' }, 400)
+  if (!env.BACKUP_BUCKET) return json({ error: 'Penyimpanan R2 belum ada' }, 503)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const d = await firestoreGet(pid, token, `wa_pesan/${id}`); if (!d?.fields) return json({ error: 'Pesan tidak ditemukan' }, 404)
+  const p = parseFields(d.fields)
+  const kirim = (isi, mime) => new Response(isi, { headers: { ...CORS, 'Content-Type': mime || 'application/octet-stream', 'Cache-Control': 'private, max-age=3600' } })
+  if (p.mediaR2) { const o = await env.BACKUP_BUCKET.get(p.mediaR2); if (o) return kirim(o.body, o.httpMetadata?.contentType) }
+  if (!p.media?.id) return json({ error: 'Isi media tidak tersedia (riwayat lama > 14 hari tidak menyertakan file)' }, 404)
+  const nom = await firestoreGet(pid, token, `wa_nomor/${waIdAman(p.pnid)}`)
+  try {
+    const u = await waUnduhMedia(env, pid, token, { docId: id, mediaId: p.media.id, pnid: p.pnid, wabaId: nom?.fields ? parseFields(nom.fields).wabaId : '' })
+    if (!u) return json({ error: 'File terlalu besar (> 16 MB)' }, 413)
+    return kirim(u.isi, u.mime)
+  } catch (e) { return json({ error: 'Gagal mengambil file dari WhatsApp: ' + e.message }, 502) }
 }

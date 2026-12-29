@@ -106,3 +106,19 @@ Mencegah order diambil admin & dikerjakan di luar. Membaca `chat_status` (jenis 
 Tabel per admin (% jadi order, ⚠️ bila ≥5 chat & < 60% rata-rata, order batal, hasil cek "di luar"); daftar cek acak mingguan (benih = minggu, "Acak ulang" menggeser; chat < 3 hari dilewati).
 Hasil cek disimpan di `audit_cek/{k_<token>|o_<orderId>}` `{hasil: wajar|lain|luar|jadi|kontak, catatan, admin[], oleh, at}` — rules: hanya Owner.
 `inbox.html?t=<token>` membuka percakapan itu langsung.
+
+## 📱 Arsip WA (WhatsApp coexistence) — `arsip-wa.html`, khusus Owner
+Tujuan: audit chat admin. Nomor WA toko tetap dipakai di aplikasi WA Business/WA Web (Chrome — **WhatsApp for Windows tidak didukung**, maks 4 perangkat tertaut);
+Meta mengirim salinan ke Worker. **Worker tidak pernah mengirim WA** (aturan "tanpa WA otomatis" tetap berlaku).
+- Worker: `GET/POST /wa/webhook` (verifikasi `WA_VERIFY_TOKEN`; POST wajib `X-Hub-Signature-256` HMAC `WA_APP_SECRET`, diproses di `ctx.waitUntil`),
+  `POST /wa/sambung` (Owner; tukar kode Embedded Signup → token bisnis di `wa_rahasia/{wabaId}`, `subscribed_apps`, cari pnid bila tidak dikirim, `smb_app_data` kontak & history **sekali**),
+  `POST /wa/sinkron` (ulang sinkron yang gagal), `GET /wa/status`, `GET /wa/media?id=` (Owner; R2 `BACKUP_BUCKET` `wa-media/…`, atau unduh dari Meta saat dibuka).
+- Field webhook: `messages`, `smb_message_echoes` (balasan dari HP/WA Web), `history` (6 bln, fase/chunk, media riwayat ≤14 hari), `smb_app_state_sync` (nama kontak), `account_update` → `wa_log`.
+- Data: `wa_pesan/m<sha256(wamid)[:40]>` {chatId, arah masuk/keluar, sumber langsung/aplikasi/riwayat, tipe, teks, media, atMs, flag/adaFlag, ttd, diedit/teksEdit, ditarik/ditarikOleh};
+  `wa_chat/{pnid}_{customer}` ringkasan (max/min transform: lastAtMs, lastMasukMs, lastKeluarMs, pertamaMs, flagMs, ditarikMs — idempoten saat webhook diulang);
+  `wa_nomor/{pnid}` (label, riwayatProgress, kontakReq/riwayatReq). Satu dokumen ditulis sekali per commit (`waGabungTulis`).
+- Tanda bahaya hanya untuk pesan KELUAR: `cekCuriga` + rekening/e-wallet/tunai; angka di `settings/wa_meta.putih` (rekening & nomor resmi) dikecualikan.
+  Tanda tangan admin "… - Nama" disimpan di `ttd` (echo Meta tidak menyebut perangkat/admin mana yang mengirim).
+- `settings/wa_meta` {appId, configId, putih[]}. Rules: wa_* baca Owner; Owner hanya boleh menulis ditinjau/label; `wa_rahasia` tertutup.
+- Cek Customer ikut memakai `wa_chat` (chat WA yang nomornya tidak ada di `orders.customerContact`). Backup R2 hanya membersihkan prefix `backup-`.
+- `privasi.html` = Kebijakan Privasi publik (URL untuk aplikasi Meta).

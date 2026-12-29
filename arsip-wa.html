@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#034543">
+  <title>Arsip WA — Harmoni</title>
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css?v=20261108a">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+    .tab { font-size:13px; font-weight:700; padding:8px 14px; border-radius:999px; cursor:pointer; border:1.5px solid rgba(3,69,67,.15); color:rgba(3,69,67,.6); background:none; font-family:inherit; }
+    .tab.on { background:var(--green); color:var(--beige); border-color:var(--green); }
+    .kotak { background:var(--white); border-radius:12px; padding:14px; border:1.5px solid rgba(3,69,67,.08); margin-bottom:12px; }
+    .kotak h2 { font-size:15px; font-weight:800; margin-bottom:8px; color:var(--black); }
+    .kecil { font-size:12px; color:rgba(3,69,67,.55); }
+    .alat { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    .alat input, .alat select, .isian { padding:8px 10px; border-radius:8px; border:1.5px solid rgba(3,69,67,.15); font-size:14px; font-family:inherit; background:#fff; }
+    .alat input { flex:1 1 260px; min-width:0; width:auto; }
+    .alat select { flex:0 1 220px; width:auto; }
+    @media (max-width:600px) { .alat select { flex:1 1 140px; } }
+    .dua { display:grid; grid-template-columns:340px 1fr; gap:12px; align-items:start; }
+    .daftar { background:var(--white); border-radius:12px; border:1.5px solid rgba(3,69,67,.08); max-height:calc(100vh - 230px); overflow-y:auto; }
+    .item { padding:10px 12px; border-bottom:1px solid rgba(3,69,67,.06); cursor:pointer; }
+    .item:hover, .item.aktif { background:rgba(3,69,67,.05); }
+    .item .n { font-weight:700; font-size:14px; display:flex; gap:6px; align-items:center; }
+    .item .n span.w { margin-left:auto; font-weight:400; font-size:11px; color:rgba(3,69,67,.45); white-space:nowrap; }
+    .item .p { font-size:12px; color:rgba(3,69,67,.6); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+    .lencana { font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; }
+    .l-merah { background:#fee2e2; color:#b91c1c; } .l-kuning { background:#fef3c7; color:#92400e; } .l-abu { background:#f1f5f9; color:#475569; }
+    .utas { background:var(--white); border-radius:12px; border:1.5px solid rgba(3,69,67,.08); min-height:300px; display:flex; flex-direction:column; max-height:calc(100vh - 230px); }
+    .utas-h { padding:12px 14px; border-bottom:1px solid rgba(3,69,67,.08); }
+    .utas-isi { padding:12px; overflow-y:auto; flex:1; background:#f6f3ea; }
+    .bub { max-width:78%; padding:8px 10px; border-radius:10px; margin:4px 0; font-size:14px; line-height:1.4; word-wrap:break-word; position:relative; }
+    .bub .tx { white-space:pre-wrap; }
+    .bub.masuk { background:#fff; margin-right:auto; }
+    .bub.keluar { background:#dcf8c6; margin-left:auto; }
+    .bub.flag { box-shadow:0 0 0 2px #ef4444; }
+    .bub .meta { font-size:10px; color:rgba(0,0,0,.45); margin-top:3px; text-align:right; }
+    .bub .catatan { font-size:11px; margin-top:4px; padding:4px 6px; border-radius:6px; background:rgba(0,0,0,.05); }
+    .bub img, .bub video { max-width:100%; border-radius:8px; margin-top:4px; display:block; }
+    .hari { text-align:center; font-size:11px; color:rgba(3,69,67,.55); margin:10px 0 4px; }
+    .kosong { color:rgba(3,69,67,.5); font-size:13px; padding:16px; text-align:center; }
+    .flagkartu { border-left:4px solid #ef4444; }
+    .flagkartu.sudah { opacity:.5; border-left-color:#94a3b8; }
+    .langkah { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px dashed rgba(3,69,67,.1); font-size:13px; }
+    .langkah b.no { background:var(--green); color:var(--beige); border-radius:999px; min-width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; }
+    .ok { color:#15803d; font-weight:700; } .tidak { color:#b91c1c; font-weight:700; }
+    code.salin { background:rgba(3,69,67,.06); padding:3px 6px; border-radius:6px; font-size:12px; word-break:break-all; }
+    .progress { height:8px; background:rgba(3,69,67,.1); border-radius:999px; overflow:hidden; margin-top:4px; }
+    .progress div { height:100%; background:var(--green); }
+    .kembali { display:none; }
+    @media (max-width: 860px) {
+      .dua { grid-template-columns:1fr; }
+      .dua.buka .daftar { display:none; }
+      .dua:not(.buka) .utas { display:none; }
+      .kembali { display:inline-flex; }
+      .daftar, .utas { max-height:none; }
+      .utas-isi { max-height:65vh; }
+      .bub { max-width:90%; }
+    }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <nav id="sidebar"></nav>
+  <main class="main">
+    <div style="margin-bottom:12px">
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">📱 Arsip WA</h1>
+      <p class="kecil" style="margin-top:4px">Khusus Owner. Salinan semua chat WA toko (masuk & keluar, termasuk yang dibalas dari HP / WA Web). Admin tidak bisa membuka atau menghapus arsip ini — chat yang dihapus atau ditarik di HP tetap tersimpan di sini. Sistem <b>tidak mengirim WA apa pun</b>.</p>
+    </div>
+    <div class="tabs">
+      <button class="tab on" data-t="chat" onclick="keTab('chat')">💬 Percakapan</button>
+      <button class="tab" data-t="flag" onclick="keTab('flag')">🚩 Tanda bahaya <span id="jmlFlag"></span></button>
+      <button class="tab" data-t="sambung" onclick="keTab('sambung')">🔌 Sambungkan</button>
+    </div>
+
+    <section id="t-chat">
+      <div class="alat">
+        <input id="cari" placeholder="Cari nama / nomor / isi pesan terakhir…" oninput="renderDaftar()">
+        <select id="fNomor" onchange="renderDaftar()"><option value="">Semua nomor toko</option></select>
+        <select id="fJenis" onchange="renderDaftar()">
+          <option value="">Semua percakapan</option><option value="flag">🚩 Ada tanda bahaya</option>
+          <option value="tarik">🗑️ Ada pesan ditarik</option><option value="belum">⏰ Belum dibalas</option>
+        </select>
+      </div>
+      <div class="dua" id="dua">
+        <div class="daftar" id="daftar"><div class="kosong">⏳ Memuat…</div></div>
+        <div class="utas" id="utas"><div class="kosong">Pilih percakapan di sebelah kiri.</div></div>
+      </div>
+    </section>
+
+    <section id="t-flag" style="display:none">
+      <div class="alat">
+        <select id="fFlag" onchange="renderFlag()"><option value="belum">Belum ditinjau</option><option value="">Semua</option></select>
+      </div>
+      <div class="kecil" style="margin-bottom:8px">Pesan <b>keluar dari toko</b> yang menyebut nomor/rekening yang bukan milik toko, ajakan "langsung ke saya", bayar tunai ke admin, dll. Rekening & nomor resmi bisa didaftarkan di tab 🔌 Sambungkan supaya tidak ikut ditandai.</div>
+      <div id="flagIsi"><div class="kosong">⏳ Memuat…</div></div>
+    </section>
+
+    <section id="t-sambung" style="display:none">
+      <div class="kotak"><h2>✅ Status pemasangan</h2><div id="status" class="kecil">⏳ Memeriksa…</div></div>
+      <div class="kotak"><h2>⚙️ Data aplikasi Meta</h2>
+        <div class="kecil" style="margin-bottom:8px">Dari <b>developers.facebook.com → Apps</b>. App ID & Configuration ID bukan rahasia. <b>App Secret jangan diisi di sini</b> — Bapak pasang sendiri di Cloudflare sebagai <code>WA_APP_SECRET</code>.</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
+          <label class="kecil">App ID<br><input class="isian" id="appId" style="width:100%" inputmode="numeric"></label>
+          <label class="kecil">Configuration ID (Facebook Login for Business)<br><input class="isian" id="configId" style="width:100%" inputmode="numeric"></label>
+        </div>
+        <label class="kecil" style="display:block;margin-top:8px">Nomor HP & rekening <b>resmi</b> toko (satu per baris) — tidak ikut ditandai bahaya<br>
+          <textarea class="isian" id="putih" rows="3" style="width:100%" placeholder="BCA 1234567890&#10;0811xxxxxxx"></textarea></label>
+        <button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="simpanMeta()">💾 Simpan</button>
+      </div>
+      <div class="kotak"><h2>📲 Sambungkan nomor WA Business</h2>
+        <div class="kecil">Lakukan setelah verifikasi bisnis & App Review Meta selesai. <b>Pilih waktu ketika HP WA Business ada di tangan Bapak dan aplikasinya dibiarkan terbuka</b> — riwayat 6 bulan ditarik saat itu juga (batas 24 jam). Saat diminta, setujui <b>bagikan riwayat chat</b>.</div>
+        <button class="btn btn-primary" style="margin-top:10px" id="btnSambung" onclick="mulaiSambung()">📲 Sambungkan nomor WA Business</button>
+        <div id="hasilSambung" class="kecil" style="margin-top:8px"></div>
+      </div>
+      <div class="kotak"><h2>📞 Nomor tersambung</h2><div id="nomorIsi" class="kecil">⏳ Memuat…</div></div>
+      <div class="kotak"><h2>⚠️ Penting untuk admin</h2>
+        <ul class="kecil" style="padding-left:18px;line-height:1.7">
+          <li>Di komputer pakai <b>WA Web di Chrome</b> (web.whatsapp.com). Aplikasi <b>"WhatsApp for Windows" tidak didukung</b> — chat dari aplikasi itu tidak ikut terarsip.</li>
+          <li>Satu nomor maksimal <b>4 perangkat tertaut</b>. Saat nomor disambungkan, semua perangkat tertaut terputus dan perlu ditautkan ulang.</li>
+          <li>Satu nomor dipakai beberapa admin? Minta admin menutup balasan dengan nama, misalnya <i>"… - Rina"</i> — arsip mencatat nama itu.</li>
+          <li>Setelah tersambung: broadcast list jadi hanya-baca; pesan sementara, sekali-lihat & lokasi live dimatikan; chat grup tidak diarsip.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+<script type="module">
+  import { db, auth } from './js/config.js'
+  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { collection, query, where, orderBy, limit, startAfter, getDocs, getDoc, doc, setDoc, updateDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+
+  const WORKER = 'https://harmoni-order-api.adhiitmuh.workers.dev'
+  const GRAPH = 'v27.0'
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const jam = ms => new Date(ms).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  const tgl = ms => new Date(ms).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+  const kapan = ms => { if (!ms) return ''; const d = new Date(ms), n = new Date(); return d.toDateString() === n.toDateString() ? jam(ms) : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) }
+  const nomorRapi = s => { const d = String(s || '').replace(/\D/g, ''); return d.startsWith('62') ? '0' + d.slice(2) : d || String(s || '') }
+  const namaChat = c => c.namaKontak || c.namaWa || nomorRapi(c.customer)
+  let profil, chats = [], terakhir = null, aktif = null, flags = [], nomorMap = {}, meta = {}
+
+  const idToken = () => auth.currentUser?.getIdToken()
+  async function keWorker(path, opt = {}) {
+    const r = await fetch(WORKER + path, { ...opt, headers: { Authorization: 'Bearer ' + await idToken(), ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } })
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j
+  }
+
+  requireAuth(async p => {
+    if (p.role !== 'owner') { location.href = 'orders.html'; return }
+    profil = p; await dataAuthReady
+    await muatNomor(); muatChat(); muatFlag()
+    const u = new URLSearchParams(location.search), t = u.get('tab'), c = u.get('chat')
+    if (t) keTab(t)
+    if (c) bukaChat(c)
+  })
+
+  window.keTab = t => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.t === t))
+    for (const x of ['chat', 'flag', 'sambung']) document.getElementById('t-' + x).style.display = x === t ? '' : 'none'
+    if (t === 'sambung') muatSambung()
+  }
+
+  async function muatNomor() {
+    try { const s = await getDocs(collection(db, 'wa_nomor')); nomorMap = Object.fromEntries(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])) } catch { nomorMap = {} }
+    document.getElementById('fNomor').innerHTML = '<option value="">Semua nomor toko</option>' + Object.values(nomorMap).map(n => `<option value="${esc(n.id)}">${esc(n.label || nomorRapi(n.nomor))}</option>`).join('')
+  }
+
+  // ── Percakapan ──
+  window.muatChat = async function (lagi) {
+    const el = document.getElementById('daftar')
+    try {
+      const q = query(collection(db, 'wa_chat'), orderBy('lastAtMs', 'desc'), ...(lagi && terakhir ? [startAfter(terakhir)] : []), limit(300))
+      const s = await getDocs(q)
+      if (s.docs.length) terakhir = s.docs[s.docs.length - 1]
+      const baru = s.docs.map(d => ({ id: d.id, ...d.data() }))
+      chats = lagi ? [...chats, ...baru] : baru
+      chats.lebih = s.docs.length === 300
+      renderDaftar()
+    } catch (e) { el.innerHTML = `<div class="kosong">Gagal memuat: ${esc(e.message)}</div>` }
+  }
+  window.renderDaftar = function () {
+    const el = document.getElementById('daftar'), q = document.getElementById('cari').value.trim().toLowerCase()
+    const fn = document.getElementById('fNomor').value, fj = document.getElementById('fJenis').value
+    const qd = q.replace(/\D/g, '')
+    const list = chats.filter(c => (!fn || c.pnid === fn)
+      && (!fj || (fj === 'flag' && c.flagMs > (c.ditinjauMs || 0)) || (fj === 'tarik' && c.ditarikMs) || (fj === 'belum' && (c.lastMasukMs || 0) > (c.lastKeluarMs || 0)))
+      && (!q || namaChat(c).toLowerCase().includes(q) || (c.lastTeks || '').toLowerCase().includes(q) || (qd.length >= 4 && (String(c.customer).includes(qd) || nomorRapi(c.customer).includes(qd)))))
+    if (!chats.length) { el.innerHTML = '<div class="kosong">Belum ada arsip. Sambungkan nomor WA di tab 🔌 Sambungkan.</div>'; return }
+    el.innerHTML = list.map(c => {
+      const belum = (c.lastMasukMs || 0) > (c.lastKeluarMs || 0)
+      return `<div class="item ${aktif?.id === c.id ? 'aktif' : ''}" onclick="bukaChat('${esc(c.id)}')">
+        <div class="n">${esc(namaChat(c))} ${c.flagMs > (c.ditinjauMs || 0) ? '<span class="lencana l-merah">🚩</span>' : ''}${c.ditarikMs ? '<span class="lencana l-abu">🗑️</span>' : ''}${belum ? '<span class="lencana l-kuning">⏰</span>' : ''}<span class="w">${kapan(c.lastAtMs)}</span></div>
+        <div class="p">${Object.keys(nomorMap).length > 1 ? esc(nomorMap[c.pnid]?.label || nomorRapi(c.nomorToko)) + ' · ' : ''}${c.lastArah === 'keluar' ? '↪ ' : ''}${esc(c.lastTeks || '')}</div></div>`
+    }).join('') + (chats.lebih ? '<div class="kosong"><button class="btn btn-ghost btn-sm" onclick="muatChat(true)">Muat lebih banyak</button></div>' : '') || '<div class="kosong">Tidak ada yang cocok.</div>'
+  }
+
+  window.bukaChat = async function (id, sorotWamid) {
+    aktif = chats.find(c => c.id === id) || (await getDoc(doc(db, 'wa_chat', id)).then(d => d.exists() ? { id: d.id, ...d.data() } : null))
+    if (!aktif) return
+    keTab('chat'); renderDaftar(); document.getElementById('dua').classList.add('buka')
+    const el = document.getElementById('utas')
+    const d = String(aktif.customer).replace(/\D/g, '')
+    el.innerHTML = `<div class="utas-h"><button class="btn btn-ghost btn-sm kembali" onclick="tutupChat()">← Daftar</button>
+      <div style="font-weight:800;font-size:16px">${esc(namaChat(aktif))}</div>
+      <div class="kecil">${esc(nomorRapi(aktif.customer))}${aktif.namaWa && aktif.namaKontak ? ' · nama WA: ' + esc(aktif.namaWa) : ''} · nomor toko ${esc(nomorMap[aktif.pnid]?.label || nomorRapi(aktif.nomorToko))}
+      ${d.length >= 8 ? ` · <a href="https://api.whatsapp.com/send?phone=${d}" target="_blank" rel="noopener">📲 Hubungi customer</a>` : ''}</div>
+      <div id="orderCust" class="kecil" style="margin-top:4px"></div></div>
+      <div class="utas-isi" id="utasIsi"><div class="kosong">⏳ Memuat pesan…</div></div>`
+    muatOrderCustomer(d)
+    try {
+      const s = await getDocs(query(collection(db, 'wa_pesan'), where('chatId', '==', id)))
+      const ps = s.docs.map(x => ({ id: x.id, ...x.data() })).sort((a, b) => (a.atMs || 0) - (b.atMs || 0))
+      let hariLalu = ''
+      document.getElementById('utasIsi').innerHTML = ps.map(p => {
+        const h = p.atMs ? tgl(p.atMs) : ''; const pemisah = h !== hariLalu ? `<div class="hari">${esc(h)}</div>` : ''; hariLalu = h
+        return pemisah + gelembung(p)
+      }).join('') || '<div class="kosong">Belum ada pesan.</div>'
+      const isi = document.getElementById('utasIsi')
+      const sorot = sorotWamid && document.getElementById('p-' + sorotWamid)
+      if (sorot) sorot.scrollIntoView({ block: 'center' }); else isi.scrollTop = isi.scrollHeight
+    } catch (e) { document.getElementById('utasIsi').innerHTML = `<div class="kosong">Gagal: ${esc(e.message)}</div>` }
+  }
+  window.tutupChat = () => { document.getElementById('dua').classList.remove('buka'); aktif = null; renderDaftar() }
+
+  const SUMBER = { aplikasi: '📱 HP/WA Web', langsung: '', riwayat: '🕘 riwayat', api: '🖥️ sistem' }
+  const LABEL_MEDIA = { image: '🖼️ Foto', video: '🎬 Video', audio: '🎤 Suara', document: '📄 Dokumen', sticker: '🙂 Stiker' }
+  function gelembung(p) {
+    const m = p.media
+    const media = m ? `<div><button class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="lihatMedia('${esc(p.id)}', this, '${esc(p.tipe)}')">${LABEL_MEDIA[p.tipe] || '📎 File'}${m.nama ? ' · ' + esc(m.nama) : ''} — buka</button></div>` : ''
+    const isi = p.placeholder && !p.tipe ? '<i>📎 Media (isi menyusul / riwayat lama tanpa file)</i>' : esc(p.teks || '')
+    return `<div class="bub ${p.arah === 'keluar' ? 'keluar' : 'masuk'} ${p.flag ? 'flag' : ''}" id="p-${esc(p.id)}"><span class="tx">${isi}</span>${media}
+      ${p.diedit ? `<div class="catatan">✏️ Diedit menjadi: ${esc(p.teksEdit || '')}</div>` : ''}
+      ${p.ditarik ? `<div class="catatan" style="background:#fee2e2">🗑️ Ditarik oleh ${p.ditarikOleh === 'customer' ? 'customer' : 'toko'} ${p.ditarikAtMs ? jam(p.ditarikAtMs) : ''} — isi di atas tetap tersimpan</div>` : ''}
+      ${p.flag ? `<div class="catatan" style="background:#fee2e2">🚩 ${esc(p.flag)}${p.ditinjau ? ' · ✔ ditinjau' : ` · <a href="#" onclick="tinjau('${esc(p.id)}');return false">tandai sudah ditinjau</a>`}</div>` : ''}
+      <div class="meta">${p.ttd ? '✍️ ' + esc(p.ttd) + ' · ' : ''}${SUMBER[p.sumber] || ''} ${p.atMs ? jam(p.atMs) : ''}</div></div>`
+  }
+  window.lihatMedia = async function (id, btn, tipe) {
+    btn.disabled = true; btn.textContent = '⏳ Mengambil…'
+    try {
+      const r = await fetch(`${WORKER}/wa/media?id=${encodeURIComponent(id)}`, { headers: { Authorization: 'Bearer ' + await idToken() } })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status)
+      const url = URL.createObjectURL(await r.blob())
+      const wadah = btn.parentNode
+      wadah.innerHTML = tipe === 'image' || tipe === 'sticker' ? `<a href="${url}" target="_blank"><img src="${url}" alt="foto"></a>`
+        : tipe === 'video' ? `<video src="${url}" controls></video>` : tipe === 'audio' ? `<audio src="${url}" controls style="width:100%;margin-top:4px"></audio>`
+        : `<a class="btn btn-ghost btn-sm" style="margin-top:4px" href="${url}" target="_blank" download>⬇ Unduh file</a>`
+    } catch (e) { btn.disabled = false; btn.textContent = '⚠️ ' + e.message }
+  }
+  async function muatOrderCustomer(d) {
+    const el = document.getElementById('orderCust'); if (!el || d.length < 8) return
+    const varian = [...new Set([d, d.startsWith('62') ? '0' + d.slice(2) : d, '+' + d, d.startsWith('0') ? '62' + d.slice(1) : d])]
+    try {
+      const s = await getDocs(query(collection(db, 'orders'), where('customerContact', 'in', varian)))
+      el.innerHTML = s.docs.length ? '🧾 Order: ' + s.docs.map(o => `<a href="order.html?id=${encodeURIComponent(o.id)}" target="_blank">${esc(o.data().orderNumber || o.id)}</a>`).join(', ')
+        : '<span style="color:#b45309">⚠️ Belum ada order tercatat dengan nomor ini</span>'
+    } catch { el.textContent = '' }
+  }
+
+  // ── Tanda bahaya ──
+  async function muatFlag() {
+    try {
+      const s = await getDocs(query(collection(db, 'wa_pesan'), where('adaFlag', '==', true)))
+      flags = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.atMs || 0) - (a.atMs || 0))
+      const belum = flags.filter(f => !f.ditinjau).length
+      document.getElementById('jmlFlag').innerHTML = belum ? `<span class="lencana l-merah">${belum}</span>` : ''
+      renderFlag()
+    } catch (e) { document.getElementById('flagIsi').innerHTML = `<div class="kosong">Gagal: ${esc(e.message)}</div>` }
+  }
+  window.renderFlag = function () {
+    const f = document.getElementById('fFlag').value
+    const list = flags.filter(x => !f || !x.ditinjau)
+    document.getElementById('flagIsi').innerHTML = list.map(x => {
+      const c = chats.find(y => y.id === x.chatId)
+      return `<div class="kotak flagkartu ${x.ditinjau ? 'sudah' : ''}">
+        <div style="font-weight:700">🚩 ${esc(x.flag)}</div>
+        <div class="kecil">${x.atMs ? tgl(x.atMs) + ' ' + jam(x.atMs) : ''} · ke ${esc(c ? namaChat(c) : nomorRapi(x.customer))}${x.ttd ? ' · ✍️ ' + esc(x.ttd) : ''}${x.ditarik ? ' · 🗑️ kemudian ditarik' : ''}</div>
+        <div style="font-size:13px;font-style:italic;background:rgba(3,69,67,.04);border-radius:8px;padding:8px 10px;margin:8px 0;white-space:pre-wrap">${esc(x.teks)}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="bukaChat('${esc(x.chatId)}','${esc(x.id)}')">💬 Buka percakapan</button>
+        ${x.ditinjau ? `<span class="kecil">✔ Ditinjau ${esc(x.ditinjauOleh || '')}</span>` : `<button class="btn btn-primary btn-sm" onclick="tinjau('${esc(x.id)}')">✔ Sudah ditinjau</button>`}</div></div>`
+    }).join('') || '<div class="kosong">Tidak ada tanda bahaya. 👍</div>'
+  }
+  window.tinjau = async function (id) {
+    try {
+      await updateDoc(doc(db, 'wa_pesan', id), { ditinjau: true, ditinjauOleh: profil.name || '', ditinjauAt: Timestamp.now() })
+      const f = flags.find(x => x.id === id); if (f) f.ditinjau = true
+      // semua tanda bahaya di percakapan ini sudah ditinjau → 🚩 di daftar hilang
+      if (f && !flags.some(x => x.chatId === f.chatId && !x.ditinjau)) {
+        const now = Date.now(); await updateDoc(doc(db, 'wa_chat', f.chatId), { ditinjauMs: now }).catch(() => {})
+        const c = chats.find(x => x.id === f.chatId); if (c) c.ditinjauMs = now
+      }
+      renderFlag(); renderDaftar(); muatFlag(); if (aktif) bukaChat(aktif.id, id)
+    } catch (e) { alert('Gagal: ' + e.message) }
+  }
+
+  // ── Sambungkan ──
+  async function muatSambung() {
+    try { const m = await getDoc(doc(db, 'settings', 'wa_meta')); meta = m.exists() ? m.data() : {} } catch { meta = {} }
+    document.getElementById('appId').value = meta.appId || ''
+    document.getElementById('configId').value = meta.configId || ''
+    document.getElementById('putih').value = (meta.putih || []).join('\n')
+    const st = document.getElementById('status')
+    try {
+      const s = await keWorker('/wa/status')
+      const v = b => b ? '<span class="ok">✓ sudah</span>' : '<span class="tidak">✗ belum</span>'
+      st.innerHTML = `<div class="langkah"><b class="no">1</b><div>Secret Cloudflare <code>WA_APP_SECRET</code> (App Secret dari Meta): ${v(s.appSecret)}</div></div>
+        <div class="langkah"><b class="no">2</b><div>Secret Cloudflare <code>WA_VERIFY_TOKEN</code> (kata sandi bebas buatan Bapak, ketik sama persis di Meta): ${v(s.verifyToken)}</div></div>
+        <div class="langkah"><b class="no">3</b><div>Di Meta → WhatsApp → Configuration → Webhook, isi <b>Callback URL</b>:<br><code class="salin">${esc(s.webhookUrl)}</code> <button class="btn btn-ghost btn-sm" onclick="navigator.clipboard?.writeText('${esc(s.webhookUrl)}');this.textContent='✓ Tersalin'">Salin</button><br>
+          lalu centang field: <code>messages</code>, <code>history</code>, <code>smb_message_echoes</code>, <code>smb_app_state_sync</code>, <code>account_update</code></div></div>
+        <div class="langkah"><b class="no">4</b><div>App ID & Configuration ID di bawah: ${v(meta.appId && meta.configId)}</div></div>
+        <div class="langkah"><b class="no">5</b><div>Penyimpanan foto/dokumen (R2): ${v(s.r2)}</div></div>`
+    } catch (e) { st.innerHTML = `<span class="tidak">Tidak bisa menghubungi server: ${esc(e.message)}</span>` }
+    renderNomor()
+  }
+  window.simpanMeta = async function () {
+    const appId = document.getElementById('appId').value.replace(/\D/g, ''), configId = document.getElementById('configId').value.replace(/\D/g, '')
+    const putih = document.getElementById('putih').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 50)
+    try { await setDoc(doc(db, 'settings', 'wa_meta'), { appId, configId, putih, diubahOleh: profil.name || '', diubahAt: Timestamp.now() }, { merge: true }); meta = { ...meta, appId, configId, putih }; alert('Tersimpan.'); muatSambung() }
+    catch (e) { alert('Gagal: ' + e.message) }
+  }
+  function renderNomor() {
+    const el = document.getElementById('nomorIsi'), list = Object.values(nomorMap)
+    el.innerHTML = list.map(n => `<div style="padding:8px 0;border-bottom:1px solid rgba(3,69,67,.08)">
+      <div style="font-weight:700;font-size:14px">${esc(nomorRapi(n.nomor))} · ${esc(n.namaBisnis || '')} ${n.diAplikasi ? '<span class="lencana l-abu">WA Business + arsip</span>' : ''}</div>
+      <div>Riwayat 6 bulan: ${n.riwayatDitolak ? '<span class="tidak">tidak dibagikan (' + esc(n.riwayatError || '') + ')</span>' : (n.riwayatProgress || 0) + '%'}<div class="progress"><div style="width:${Math.min(100, n.riwayatProgress || 0)}%"></div></div></div>
+      ${n.kontakReqError || n.riwayatReqError ? `<div class="tidak">Sinkron gagal: ${esc(n.kontakReqError || n.riwayatReqError)} <button class="btn btn-ghost btn-sm" onclick="ulangSinkron('${esc(n.id)}')">Ulangi</button></div>` : ''}
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><input class="isian" id="lbl-${esc(n.id)}" placeholder="Label, mis. WA Konveksi" value="${esc(n.label || '')}" style="flex:1;min-width:160px">
+      <button class="btn btn-ghost btn-sm" onclick="simpanLabel('${esc(n.id)}')">Simpan label</button></div></div>`).join('') || 'Belum ada nomor tersambung.'
+  }
+  window.simpanLabel = async id => { try { await updateDoc(doc(db, 'wa_nomor', id), { label: document.getElementById('lbl-' + id).value.trim().slice(0, 40) }); await muatNomor(); renderNomor() } catch (e) { alert('Gagal: ' + e.message) } }
+  window.ulangSinkron = async pnid => { try { const r = await keWorker('/wa/sinkron', { method: 'POST', body: JSON.stringify({ pnid }) }); alert(r.hasil.join('\n')); await muatNomor(); renderNomor() } catch (e) { alert('Gagal: ' + e.message) } }
+
+  // Embedded Signup (coexistence): Owner login Facebook → pilih nomor WA Business → kode dikirim ke Worker
+  let sesi = {}
+  window.addEventListener('message', ev => {
+    let host = ''; try { host = new URL(ev.origin).hostname } catch {}
+    if (host !== 'facebook.com' && !host.endsWith('.facebook.com')) return
+    try { const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
+      if (d?.type !== 'WA_EMBEDDED_SIGNUP') return
+      sesi.event = d.event
+      if (d.data?.waba_id) sesi.wabaId = d.data.waba_id
+      if (d.data?.phone_number_id) sesi.pnid = d.data.phone_number_id
+      if (d.event === 'CANCEL') tulisHasil(`Dibatalkan di langkah: ${esc(d.data?.current_step || '-')}`)
+      if (d.event === 'ERROR') tulisHasil(`<span class="tidak">Error Meta ${esc(d.data?.error_code || '')}: ${esc(d.data?.error_message || '')}</span>`)
+    } catch {}
+  })
+  const tulisHasil = h => { document.getElementById('hasilSambung').innerHTML = h }
+  function muatSdk(appId) {
+    return new Promise((res, rej) => {
+      if (window.FB) return res()
+      window.fbAsyncInit = () => { FB.init({ appId, autoLogAppEvents: true, xfbml: false, version: GRAPH }); res() }
+      const s = document.createElement('script'); s.src = 'https://connect.facebook.net/en_US/sdk.js'; s.async = true; s.defer = true; s.crossOrigin = 'anonymous'
+      s.onerror = () => rej(new Error('SDK Facebook gagal dimuat')); document.body.appendChild(s)
+    })
+  }
+  window.mulaiSambung = async function () {
+    if (!meta.appId || !meta.configId) { alert('Isi & simpan App ID dan Configuration ID dulu.'); return }
+    const btn = document.getElementById('btnSambung'); btn.disabled = true; sesi = {}
+    try {
+      await muatSdk(meta.appId)
+      tulisHasil('Ikuti jendela Facebook yang terbuka… pilih <b>sambungkan aplikasi WhatsApp Business yang sudah ada</b>, lalu scan QR dari HP.')
+      FB.login(resp => {
+        const code = resp?.authResponse?.code
+        if (!code) { btn.disabled = false; if (!sesi.event) tulisHasil('Jendela ditutup tanpa menyambungkan.'); return }
+        selesaiSambung(code).finally(() => { btn.disabled = false })
+      }, { config_id: meta.configId, response_type: 'code', override_default_response_type: true,
+           extras: { setup: {}, featureType: 'whatsapp_business_app_onboarding', sessionInfoVersion: '3' } })
+    } catch (e) { btn.disabled = false; tulisHasil(`<span class="tidak">${esc(e.message)}</span>`) }
+  }
+  async function selesaiSambung(code) {
+    for (let i = 0; i < 20 && !sesi.wabaId; i++) await new Promise(r => setTimeout(r, 250))   // data sesi kadang datang sesudah kode
+    if (!sesi.wabaId) { tulisHasil('<span class="tidak">ID akun WhatsApp tidak diterima dari Meta. Coba lagi.</span>'); return }
+    tulisHasil('⏳ Menyambungkan & mulai menarik riwayat… <b>biarkan aplikasi WA Business di HP tetap terbuka</b>.')
+    try {
+      const r = await keWorker('/wa/sambung', { method: 'POST', body: JSON.stringify({ code, wabaId: sesi.wabaId, phoneNumberId: sesi.pnid || '' }) })
+      tulisHasil(`<span class="ok">✓ Tersambung: ${esc(nomorRapi(r.nomor))} (${esc(r.namaBisnis)})</span><br>Langkah: ${esc(r.langkah.join(', '))}. Riwayat masuk bertahap — pantau persentasenya di "Nomor tersambung".`)
+      await muatNomor(); renderNomor()
+    } catch (e) { tulisHasil(`<span class="tidak">Gagal: ${esc(e.message)}</span>`) }
+  }
+</script>
+</body>
+</html>

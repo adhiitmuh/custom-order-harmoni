@@ -85,6 +85,13 @@
     el.innerHTML = '<div class="kotak" style="color:rgba(3,69,67,.5)">⏳ Memuat…</div>'
     const hari = +document.getElementById('periode').value, batas = new Date(Date.now() - hari * 864e5)
     try {
+      // Arsip WA (bila nomor WA toko sudah tersambung): chat WA yang tidak punya order dengan nomor yang sama
+      const waChat = await getDocs(query(collection(db, 'wa_chat'), where('lastAtMs', '>=', batas.getTime()))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => [])
+      const kontakOrder = new Set()
+      if (waChat.length) (await getDocs(collection(db, 'orders')).catch(() => ({ docs: [] }))).docs.forEach(d => { const k = String(d.data().customerContact || '').replace(/\D/g, ''); if (k.length >= 8) kontakOrder.add(k.startsWith('0') ? '62' + k.slice(1) : k) })
+      const waTanpa = waChat.filter(c => c.lastMasukMs && c.lastKeluarMs && !kontakOrder.has(String(c.customer).replace(/\D/g, ''))).map(c => ({
+        key: 'w_' + c.id, chatId: c.id, jenis: 'wa', nama: c.namaKontak || c.namaWa || ('0' + String(c.customer).slice(2)), divisi: 'WA toko ' + String(c.nomorToko || '').replace(/^62/, '0'),
+        lokasi: '', dibuat: new Date(c.pertamaMs || c.lastAtMs), admin: ['(WA toko)'], pesan: c.lastTeks || '' }))
       const [st, ks, rs, ob, ac] = await Promise.all([
         getDocs(collection(db, 'chat_status')), getDocs(collection(db, 'consultations')), getDocs(collection(db, 'chat_respon')),
         getDocs(query(collection(db, 'orders'), where('status', '==', 'cancelled'))), getDocs(collection(db, 'audit_cek'))])
@@ -102,7 +109,7 @@
         nomor: o.orderNumber || '', divisi: o.division || '', lokasi: o.lokasiNama || '', dibuat: keDate(o.updatedAt) || keDate(o.createdAt),
         admin: [o.createdByName || '(tidak tercatat)'], dp: +o.depositPaid || 0, total: +o.totalPrice || 0, pesan: o.cancelReason || o.alasanBatal || '' }))
         .filter(o => o.dibuat && o.dibuat >= batas)
-      data = { chat, batal, cek, hari }
+      data = { chat, batal, cek, hari, waTanpa }
       render()
     } catch (e) { el.innerHTML = `<div class="kotak merah">Gagal memuat: ${esc(e.message)}</div>` }
   }
@@ -119,17 +126,17 @@
     Object.values(cek).forEach(x => { if (x.hasil === 'luar') (x.admin || []).forEach(n => g(n).luar++) })
     const baris = Object.entries(per).sort((a, b) => b[1].luar - a[1].luar || (a[1].chat ? a[1].jadi / a[1].chat : 1) - (b[1].chat ? b[1].jadi / b[1].chat : 1))
     const rata = chat.length ? chat.filter(c => c.jadi).length / chat.length : 0
-    const pool = [...tidakJadi.filter(c => Date.now() - c.dibuat >= 3 * 864e5), ...batal]
+    const pool = [...tidakJadi.filter(c => Date.now() - c.dibuat >= 3 * 864e5), ...batal, ...data.waTanpa.filter(c => Date.now() - c.dibuat >= 3 * 864e5)]
     const belum = pool.filter(x => !cek[x.key]?.hasil), sudah = pool.filter(x => cek[x.key]?.hasil)
     const pilih = acak(belum, mingguIni() * 31 + geser).slice(0, +document.getElementById('jumlah').value)
     const kartu = x => {
       const c = cek[x.key] || {}
       return `<div class="kartu ${c.hasil ? 'sudah' : ''}" id="kt-${esc(x.key)}">
-        <div class="judul">${esc(x.nama)} ${x.jenis === 'batal' ? `<span class="tag batal">Order dibatalkan ${esc(x.nomor)}</span>` : '<span class="tag">Chat tidak jadi order</span>'}</div>
+        <div class="judul">${esc(x.nama)} ${x.jenis === 'batal' ? `<span class="tag batal">Order dibatalkan ${esc(x.nomor)}</span>` : x.jenis === 'wa' ? '<span class="tag">Chat WA tanpa order</span>' : '<span class="tag">Chat tidak jadi order</span>'}</div>
         <div class="meta">${tgl(x.dibuat)} · ${esc(x.divisi)}${x.lokasi ? ' · ' + esc(x.lokasi) : ''} · admin: <b>${esc(x.admin.join(', ') || '—')}</b>${x.jenis === 'batal' && x.dp ? ` · DP ${rp(x.dp)} dari ${rp(x.total)}` : ''}${x.sumber === 'link-wa' ? ' · dari WA' : ''}</div>
         ${x.pesan ? `<div class="pesan">${esc(String(x.pesan).slice(0, 220))}</div>` : ''}
         <div class="baris-aksi">
-          ${x.jenis === 'batal' ? `<a class="btn btn-ghost btn-sm" href="order.html?id=${encodeURIComponent(x.orderId)}" target="_blank">📄 Buka order</a>` : `<a class="btn btn-ghost btn-sm" href="inbox.html?t=${encodeURIComponent(x.token)}" target="_blank">💬 Buka chat</a>`}
+          ${x.jenis === 'batal' ? `<a class="btn btn-ghost btn-sm" href="order.html?id=${encodeURIComponent(x.orderId)}" target="_blank">📄 Buka order</a>` : x.jenis === 'wa' ? `<a class="btn btn-ghost btn-sm" href="arsip-wa.html?chat=${encodeURIComponent(x.chatId)}" target="_blank">📱 Buka arsip WA</a>` : `<a class="btn btn-ghost btn-sm" href="inbox.html?t=${encodeURIComponent(x.token)}" target="_blank">💬 Buka chat</a>`}
           <select id="h-${esc(x.key)}">${Object.entries(HASIL).map(([k, v]) => `<option value="${k}" ${c.hasil === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <input id="c-${esc(x.key)}" placeholder="Catatan (jawaban customer)" value="${esc(c.catatan || '')}">
           <button class="btn btn-primary btn-sm" onclick="simpanCek('${esc(x.key)}')">Simpan</button>
@@ -144,6 +151,7 @@
         <div class="stat"><b>${Math.round(rata * 100)}%</b><span>Rata-rata jadi order</span></div>
         <div class="stat"><b>${tidakJadi.length}</b><span>Tidak jadi order</span></div>
         <div class="stat"><b>${batal.length}</b><span>Order dibatalkan</span></div>
+        ${data.waTanpa.length ? `<div class="stat"><b>${data.waTanpa.length}</b><span>Chat WA tanpa order</span></div>` : ''}
         <div class="stat"><b class="${jmlLuar ? 'merah' : ''}">${jmlLuar}</b><span>Hasil cek: dikerjakan di luar</span></div>
       </div>
       <div class="kotak"><h2>👤 Per admin</h2>
@@ -159,10 +167,10 @@
   }
 
   window.simpanCek = async function (key) {
-    const x = [...data.chat, ...data.batal].find(y => y.key === key); if (!x) return
+    const x = [...data.chat, ...data.batal, ...data.waTanpa].find(y => y.key === key); if (!x) return
     const hasil = document.getElementById('h-' + key).value, catatan = document.getElementById('c-' + key).value.trim().slice(0, 500)
     if (!hasil) { alert('Pilih hasil cek dulu.'); return }
-    const isi = { hasil, catatan, jenis: x.jenis, token: x.token || '', orderId: x.orderId || '', customerName: x.nama, admin: x.admin, divisi: x.divisi,
+    const isi = { hasil, catatan, jenis: x.jenis, token: x.token || '', orderId: x.orderId || '', chatId: x.chatId || '', customerName: x.nama, admin: x.admin, divisi: x.divisi,
       oleh: profil.id, olehNama: profil.name || '', at: Timestamp.now() }
     try { await setDoc(doc(db, 'audit_cek', key), isi); data.cek[key] = isi; render() } catch (e) { alert('Gagal menyimpan: ' + e.message) }
   }

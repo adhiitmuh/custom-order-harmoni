@@ -425,6 +425,9 @@ export function renderSidebar(profile) {
       </a>
       <a href="cek-customer.html" class="sidebar-link ${page==='cek-customer.html'?'active':''}">
         <span class="icon">🎲</span>Cek Customer
+      </a>
+      <a href="arsip-wa.html" class="sidebar-link ${page==='arsip-wa.html'?'active':''}">
+        <span class="icon">📱</span>Arsip WA
       </a>` : ''}
       ${['owner', 'manager'].includes(profile.role) ? `
       <a href="laporan-chat.html" class="sidebar-link ${page==='laporan-chat.html'?'active':''}">

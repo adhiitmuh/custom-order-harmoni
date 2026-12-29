@@ -20,4 +20,7 @@ bucket_name = "harmoni-backups"
 #   npx wrangler secret put API_SECRET_KEY
 #   npx wrangler secret put NOTIFY_KEY      (key untuk chat.html → /notify-cs dan Fonnte/n8n → /incoming-chat)
 #   npx wrangler secret put CLAUDE_API_KEY  (Anthropic API key — untuk WA Bot CS agent)
+#   WA_APP_SECRET   (App Secret aplikasi Meta — verifikasi webhook & tukar kode Embedded Signup; Owner pasang di dashboard)
+#   WA_VERIFY_TOKEN (kata sandi bebas, sama dengan 'Verify token' webhook di Meta)
+#   WA_TOKEN        (opsional: token system user permanen; kalau kosong dipakai token bisnis dari Embedded Signup)
 #   npx wrangler secret put FIREBASE_AUTH_API_KEY  (opsional — default sudah hardcoded, nilai: AIzaSyA9V5Lw40pDeAWeQKijYCkdvnag8AlEe74)

@@ -392,6 +392,30 @@ service cloud.firestore {
     match /audit_cek/{id} {
       allow read, write: if isOwner();
     }
+    // Arsip WhatsApp (coexistence) — ditulis Worker dari salinan Meta; hanya Owner yang membaca.
+    // Admin tidak bisa membaca/menghapus. Owner hanya boleh menandai "sudah ditinjau" & memberi label nomor.
+    match /wa_chat/{id} {
+      allow read: if isOwner();
+      allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ditinjauMs', 'catatanOwner']);
+      allow create, delete: if false;
+    }
+    match /wa_pesan/{id} {
+      allow read: if isOwner();
+      allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ditinjau', 'ditinjauOleh', 'ditinjauAt', 'catatanOwner']);
+      allow create, delete: if false;
+    }
+    match /wa_nomor/{id} {
+      allow read: if isOwner();
+      allow update: if isOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['label', 'divisi']);
+      allow create, delete: if false;
+    }
+    match /wa_log/{id} {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+    match /wa_rahasia/{id} {
+      allow read, write: if false;   // token bisnis WhatsApp — hanya Worker
+    }
     match /push_tokens/{id} {
       allow read, write: if false;
     }
