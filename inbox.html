@@ -348,6 +348,9 @@ requireAuth(async (profile) => {
     document.getElementById('inboxCount').textContent =
       `${openCount} aktif · ${allThreads.length} total`
     renderList()
+    // Tautan langsung inbox.html?t=<token> (dari Cek Customer) → buka percakapan itu sekali
+    const tDirect = new URLSearchParams(location.search).get('t')
+    if (tDirect && !window.__tDibuka && allThreads.some(t => t.id === tDirect)) { window.__tDibuka = true; window.openThread(tDirect) }
   }
 })
 

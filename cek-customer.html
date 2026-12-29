@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#034543">
+  <title>Cek Customer — Harmoni</title>
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css?v=20261108a">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    .kotak { background:var(--white); border-radius:12px; padding:16px; border:1.5px solid rgba(3,69,67,.08); margin-bottom:14px; }
+    .kotak h2 { font-size:15px; font-weight:800; color:var(--black); margin-bottom:10px; }
+    .stat-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+    .stat { background:var(--white); border-radius:12px; padding:14px; border:1.5px solid rgba(3,69,67,.08); }
+    .stat b { font-size:24px; font-weight:800; display:block; }
+    .stat span { font-size:11px; color:rgba(3,69,67,.5); }
+    table.t { width:100%; border-collapse:collapse; font-size:13px; }
+    table.t th { text-align:left; font-size:11px; color:rgba(3,69,67,.5); padding:6px; border-bottom:1px solid rgba(3,69,67,.1); }
+    table.t td { padding:7px 6px; border-bottom:1px solid rgba(3,69,67,.06); }
+    .merah { color:#b91c1c; font-weight:700; }
+    .kartu { border:1.5px solid rgba(3,69,67,.1); border-radius:12px; padding:12px; margin-bottom:10px; }
+    .kartu.sudah { opacity:.55; }
+    .kartu .judul { font-weight:700; font-size:14px; }
+    .kartu .meta { font-size:12px; color:rgba(3,69,67,.55); margin-top:2px; }
+    .kartu .pesan { font-size:12px; font-style:italic; background:rgba(3,69,67,.04); border-radius:8px; padding:8px 10px; margin:8px 0; white-space:pre-wrap; }
+    .baris-aksi { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+    .baris-aksi select, .baris-aksi input { padding:7px 9px; border-radius:8px; border:1.5px solid rgba(3,69,67,.15); font-size:13px; font-family:inherit; }
+    .baris-aksi input { flex:1; min-width:160px; }
+    .tag { font-size:10px; font-weight:700; padding:2px 8px; border-radius:999px; background:#fef3c7; color:#92400e; }
+    .tag.batal { background:#fee2e2; color:#b91c1c; }
+    .scroll-x { overflow-x:auto; }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <nav id="sidebar"></nav>
+  <main class="main">
+    <div style="margin-bottom:16px">
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">🎲 Cek Customer</h1>
+      <p style="font-size:13px;color:rgba(3,69,67,.55);margin-top:4px">Khusus Owner. Customer yang sudah chat tapi <b>tidak jadi order</b>, dan order yang <b>dibatalkan</b>. Hubungi beberapa secara acak tiap minggu: <i>"Kak, kemarin jadi pesan? Di mana?"</i> — untuk memastikan tidak ada pesanan yang diambil admin dan dikerjakan di luar.</p>
+    </div>
+    <div class="kotak" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <label style="font-size:13px">Periode
+        <select id="periode" onchange="muat()" style="padding:7px 9px;border-radius:8px;border:1.5px solid rgba(3,69,67,.15);font-family:inherit">
+          <option value="30">30 hari terakhir</option><option value="60">60 hari terakhir</option><option value="90" selected>90 hari terakhir</option><option value="365">1 tahun</option>
+        </select></label>
+      <label style="font-size:13px">Jumlah cek acak
+        <select id="jumlah" onchange="render()" style="padding:7px 9px;border-radius:8px;border:1.5px solid rgba(3,69,67,.15);font-family:inherit">
+          <option>5</option><option selected>10</option><option>20</option>
+        </select></label>
+      <button class="btn btn-ghost btn-sm" onclick="acakUlang()">🔀 Acak ulang</button>
+    </div>
+    <div id="isi"><div class="kotak" style="color:rgba(3,69,67,.5)">⏳ Memuat…</div></div>
+  </main>
+</div>
+<script type="module">
+  import { db } from './js/config.js'
+  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { collection, query, where, getDocs, doc, setDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const keDate = t => t?.toDate ? t.toDate() : t?.seconds ? new Date(t.seconds * 1000) : t ? new Date(t) : null
+  const tgl = d => d ? d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'
+  const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
+  const HASIL = { '': '— Hasil cek —', wajar: '✅ Tidak jadi pesan (wajar)', lain: '🏪 Pesan di toko lain', luar: '⚠️ Dikerjakan admin di luar', jadi: '🧾 Ternyata jadi order (belum tercatat)', kontak: '📵 Tidak bisa dihubungi' }
+  let profil = null, data = null, geser = 0
+
+  // Acak tetap sama sepanjang minggu (supaya daftar tidak berubah tiap dibuka); "Acak ulang" menggesernya
+  function mingguIni() { const d = new Date(); const j = new Date(Date.UTC(d.getFullYear(), 0, 1)); return d.getFullYear() * 100 + Math.ceil(((d - j) / 864e5 + j.getUTCDay() + 1) / 7) }
+  function acak(arr, benih) {
+    let s = benih >>> 0; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 }
+    const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a
+  }
+  window.acakUlang = () => { geser++; render() }
+
+  requireAuth(async (p) => {
+    if (p.role !== 'owner') { location.href = 'orders.html'; return }
+    profil = p; await dataAuthReady; muat()
+  })
+
+  window.muat = async function () {
+    const el = document.getElementById('isi')
+    el.innerHTML = '<div class="kotak" style="color:rgba(3,69,67,.5)">⏳ Memuat…</div>'
+    const hari = +document.getElementById('periode').value, batas = new Date(Date.now() - hari * 864e5)
+    try {
+      const [st, ks, rs, ob, ac] = await Promise.all([
+        getDocs(collection(db, 'chat_status')), getDocs(collection(db, 'consultations')), getDocs(collection(db, 'chat_respon')),
+        getDocs(query(collection(db, 'orders'), where('status', '==', 'cancelled'))), getDocs(collection(db, 'audit_cek'))])
+      const kons = Object.fromEntries(ks.docs.map(d => [d.id, d.data()]))
+      const admin = {}   // token → nama staf yang membalas
+      rs.docs.forEach(d => { const r = d.data(); if (!r.token || !r.staffNama) return; (admin[r.token] = admin[r.token] || new Set()).add(r.staffNama) })
+      const cek = Object.fromEntries(ac.docs.map(d => [d.id, d.data()]))
+      const chat = st.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.jenis === 'konsultasi').map(c => {
+        const k = kons[c.id] || {}, dibuat = keDate(c.dibuatAt) || keDate(k.createdAt)
+        return { key: 'k_' + c.id, token: c.id, jenis: 'konsultasi', nama: c.customerName || k.customerName || 'Customer', divisi: c.division || k.division || '',
+          lokasi: c.lokasiNama || k.lokasiNama || '', dibuat, admin: [...(admin[c.id] || (c.lastStaffNama ? [c.lastStaffNama] : []))],
+          jadi: k.status === 'converted', pesan: k.lastMessage || '', sumber: k.sumber || '' }
+      }).filter(c => c.dibuat && c.dibuat >= batas)
+      const batal = ob.docs.map(d => ({ id: d.id, ...d.data() })).map(o => ({ key: 'o_' + o.id, orderId: o.id, jenis: 'batal', nama: o.customerName || 'Customer',
+        nomor: o.orderNumber || '', divisi: o.division || '', lokasi: o.lokasiNama || '', dibuat: keDate(o.updatedAt) || keDate(o.createdAt),
+        admin: [o.createdByName || '(tidak tercatat)'], dp: +o.depositPaid || 0, total: +o.totalPrice || 0, pesan: o.cancelReason || o.alasanBatal || '' }))
+        .filter(o => o.dibuat && o.dibuat >= batas)
+      data = { chat, batal, cek, hari }
+      render()
+    } catch (e) { el.innerHTML = `<div class="kotak merah">Gagal memuat: ${esc(e.message)}</div>` }
+  }
+
+  window.render = function () {
+    if (!data) return
+    const { chat, batal, cek } = data, el = document.getElementById('isi')
+    const tidakJadi = chat.filter(c => !c.jadi)
+    // Per admin: konsultasi yang dibalas, jadi order, tidak jadi, order dibatalkan, hasil cek "dikerjakan di luar"
+    const per = {}
+    const g = n => per[n] = per[n] || { chat: 0, jadi: 0, batal: 0, luar: 0 }
+    chat.forEach(c => (c.admin.length ? c.admin : ['(belum dibalas)']).forEach(n => { g(n).chat++; if (c.jadi) g(n).jadi++ }))
+    batal.forEach(o => o.admin.forEach(n => g(n).batal++))
+    Object.values(cek).forEach(x => { if (x.hasil === 'luar') (x.admin || []).forEach(n => g(n).luar++) })
+    const baris = Object.entries(per).sort((a, b) => b[1].luar - a[1].luar || (a[1].chat ? a[1].jadi / a[1].chat : 1) - (b[1].chat ? b[1].jadi / b[1].chat : 1))
+    const rata = chat.length ? chat.filter(c => c.jadi).length / chat.length : 0
+    const pool = [...tidakJadi.filter(c => Date.now() - c.dibuat >= 3 * 864e5), ...batal]
+    const belum = pool.filter(x => !cek[x.key]?.hasil), sudah = pool.filter(x => cek[x.key]?.hasil)
+    const pilih = acak(belum, mingguIni() * 31 + geser).slice(0, +document.getElementById('jumlah').value)
+    const kartu = x => {
+      const c = cek[x.key] || {}
+      return `<div class="kartu ${c.hasil ? 'sudah' : ''}" id="kt-${esc(x.key)}">
+        <div class="judul">${esc(x.nama)} ${x.jenis === 'batal' ? `<span class="tag batal">Order dibatalkan ${esc(x.nomor)}</span>` : '<span class="tag">Chat tidak jadi order</span>'}</div>
+        <div class="meta">${tgl(x.dibuat)} · ${esc(x.divisi)}${x.lokasi ? ' · ' + esc(x.lokasi) : ''} · admin: <b>${esc(x.admin.join(', ') || '—')}</b>${x.jenis === 'batal' && x.dp ? ` · DP ${rp(x.dp)} dari ${rp(x.total)}` : ''}${x.sumber === 'link-wa' ? ' · dari WA' : ''}</div>
+        ${x.pesan ? `<div class="pesan">${esc(String(x.pesan).slice(0, 220))}</div>` : ''}
+        <div class="baris-aksi">
+          ${x.jenis === 'batal' ? `<a class="btn btn-ghost btn-sm" href="order.html?id=${encodeURIComponent(x.orderId)}" target="_blank">📄 Buka order</a>` : `<a class="btn btn-ghost btn-sm" href="inbox.html?t=${encodeURIComponent(x.token)}" target="_blank">💬 Buka chat</a>`}
+          <select id="h-${esc(x.key)}">${Object.entries(HASIL).map(([k, v]) => `<option value="${k}" ${c.hasil === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+          <input id="c-${esc(x.key)}" placeholder="Catatan (jawaban customer)" value="${esc(c.catatan || '')}">
+          <button class="btn btn-primary btn-sm" onclick="simpanCek('${esc(x.key)}')">Simpan</button>
+        </div>
+        ${c.hasil ? `<div class="meta" style="margin-top:6px">Dicek ${esc(c.olehNama || '')} · ${tgl(keDate(c.at))}</div>` : ''}
+      </div>`
+    }
+    const jmlLuar = Object.values(cek).filter(x => x.hasil === 'luar').length
+    el.innerHTML = `
+      <div class="stat-grid">
+        <div class="stat"><b>${chat.length}</b><span>Konsultasi chat (${data.hari} hari)</span></div>
+        <div class="stat"><b>${Math.round(rata * 100)}%</b><span>Rata-rata jadi order</span></div>
+        <div class="stat"><b>${tidakJadi.length}</b><span>Tidak jadi order</span></div>
+        <div class="stat"><b>${batal.length}</b><span>Order dibatalkan</span></div>
+        <div class="stat"><b class="${jmlLuar ? 'merah' : ''}">${jmlLuar}</b><span>Hasil cek: dikerjakan di luar</span></div>
+      </div>
+      <div class="kotak"><h2>👤 Per admin</h2>
+        <div style="font-size:12px;color:rgba(3,69,67,.55);margin-bottom:8px">Admin yang persentase jadinya jauh di bawah rata-rata (${Math.round(rata * 100)}%) atau banyak order batal perlu dicek lebih dulu. Ini baru chat di aplikasi — chat yang hanya lewat WA belum terhitung.</div>
+        <div class="scroll-x"><table class="t"><tr><th>Admin</th><th>Chat dibalas</th><th>Jadi order</th><th>% jadi</th><th>Order dibatalkan</th><th>Cek: di luar</th></tr>
+        ${baris.map(([n, x]) => { const pct = x.chat ? x.jadi / x.chat : null, rendah = pct !== null && x.chat >= 5 && pct < rata * 0.6
+          return `<tr><td>${esc(n)}</td><td>${x.chat}</td><td>${x.jadi}</td><td class="${rendah ? 'merah' : ''}">${pct === null ? '-' : Math.round(pct * 100) + '%'}${rendah ? ' ⚠️' : ''}</td><td>${x.batal}</td><td class="${x.luar ? 'merah' : ''}">${x.luar}</td></tr>` }).join('') || '<tr><td colspan="6" style="color:rgba(3,69,67,.5)">Belum ada data.</td></tr>'}
+        </table></div></div>
+      <div class="kotak"><h2>🎲 Cek acak minggu ini (${pilih.length} dari ${belum.length} yang belum dicek)</h2>
+        <div style="font-size:12px;color:rgba(3,69,67,.55);margin-bottom:10px">Chat yang baru < 3 hari tidak ikut (customer mungkin masih memutuskan). Hubungi lewat chat, atau WA/telepon bila nomornya ada di WA toko — tanyakan dengan ramah, jangan menuduh.</div>
+        ${pilih.map(kartu).join('') || '<div style="color:rgba(3,69,67,.5);font-size:13px">Tidak ada yang perlu dicek. 👍</div>'}</div>
+      ${sudah.length ? `<div class="kotak"><h2>✔️ Sudah dicek (${sudah.length})</h2>${sudah.sort((a, b) => (keDate(cek[b.key].at) || 0) - (keDate(cek[a.key].at) || 0)).map(kartu).join('')}</div>` : ''}`
+  }
+
+  window.simpanCek = async function (key) {
+    const x = [...data.chat, ...data.batal].find(y => y.key === key); if (!x) return
+    const hasil = document.getElementById('h-' + key).value, catatan = document.getElementById('c-' + key).value.trim().slice(0, 500)
+    if (!hasil) { alert('Pilih hasil cek dulu.'); return }
+    const isi = { hasil, catatan, jenis: x.jenis, token: x.token || '', orderId: x.orderId || '', customerName: x.nama, admin: x.admin, divisi: x.divisi,
+      oleh: profil.id, olehNama: profil.name || '', at: Timestamp.now() }
+    try { await setDoc(doc(db, 'audit_cek', key), isi); data.cek[key] = isi; render() } catch (e) { alert('Gagal menyimpan: ' + e.message) }
+  }
+</script>
+</body>
+</html>

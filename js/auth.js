@@ -422,6 +422,9 @@ export function renderSidebar(profile) {
       ${profile.role === 'owner' ? `
       <a href="audit-chat.html" class="sidebar-link ${page==='audit-chat.html'?'active':''}">
         <span class="icon">🚩</span>Audit Chat
+      </a>
+      <a href="cek-customer.html" class="sidebar-link ${page==='cek-customer.html'?'active':''}">
+        <span class="icon">🎲</span>Cek Customer
       </a>` : ''}
       ${['owner', 'manager'].includes(profile.role) ? `
       <a href="laporan-chat.html" class="sidebar-link ${page==='laporan-chat.html'?'active':''}">

@@ -100,3 +100,9 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 - Divisi = usaha mandiri anggota keluarga (pemilik di `divisions.pemilik`); menentukan `priceModal`. Pusat/Cabang/Titik = titik terima order & pembayaran.
 - Lokasi wajib bayar divisi sebesar `hargaModal`; margin lokasi = harga jual − modal. Lokasi milik divisi yang sama (`lokasi.divisiPemilik`) = kewajiban internal ("bayar ke diri sendiri"). Titik dapat komisi `komisiPersen`.
 - Laporan Owner: omzet per lokasi & divisi, metode bayar, kewajiban per pemilik + rekening, internal vs eksternal, margin, laba per order.
+
+## 🎲 Cek Customer (khusus Owner) — `cek-customer.html`
+Mencegah order diambil admin & dikerjakan di luar. Membaca `chat_status` (jenis konsultasi) + `consultations` (status `converted` = jadi order) + `chat_respon` (staf yang membalas) + `orders` status `cancelled`.
+Tabel per admin (% jadi order, ⚠️ bila ≥5 chat & < 60% rata-rata, order batal, hasil cek "di luar"); daftar cek acak mingguan (benih = minggu, "Acak ulang" menggeser; chat < 3 hari dilewati).
+Hasil cek disimpan di `audit_cek/{k_<token>|o_<orderId>}` `{hasil: wajar|lain|luar|jadi|kontak, catatan, admin[], oleh, at}` — rules: hanya Owner.
+`inbox.html?t=<token>` membuka percakapan itu langsung.

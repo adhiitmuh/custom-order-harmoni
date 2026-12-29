@@ -388,6 +388,10 @@ service cloud.firestore {
       allow read: if bacaLaporanChat(resource.data);
       allow write: if false;
     }
+    // Hasil cek acak customer (cek-customer.html) — khusus Owner
+    match /audit_cek/{id} {
+      allow read, write: if isOwner();
+    }
     match /push_tokens/{id} {
       allow read, write: if false;
     }
