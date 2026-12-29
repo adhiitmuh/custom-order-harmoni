@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#034543">
+  <title>Barang Dicari — Harmoni</title>
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css?v=20261108a">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    .kotak { background:var(--white); border-radius:12px; padding:14px; border:1.5px solid rgba(3,69,67,.08); margin-bottom:12px; }
+    .kotak h2 { font-size:15px; font-weight:800; margin-bottom:8px; color:var(--black); }
+    .kecil { font-size:12px; color:rgba(3,69,67,.55); }
+    .alat { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .alat input, .alat select { padding:8px 10px; border-radius:8px; border:1.5px solid rgba(3,69,67,.15); font-size:14px; font-family:inherit; background:#fff; width:auto; }
+    .stat-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:12px; }
+    .stat { background:var(--white); border-radius:12px; padding:12px 14px; border:1.5px solid rgba(3,69,67,.08); }
+    .stat b { font-size:22px; font-weight:800; display:block; }
+    .stat span { font-size:11px; color:rgba(3,69,67,.5); }
+    table.t { width:100%; border-collapse:collapse; font-size:13px; }
+    table.t th { text-align:left; font-size:11px; color:rgba(3,69,67,.5); padding:6px; border-bottom:1px solid rgba(3,69,67,.1); white-space:nowrap; }
+    table.t td { padding:7px 6px; border-bottom:1px solid rgba(3,69,67,.06); vertical-align:top; }
+    .bar { height:8px; background:var(--green); border-radius:999px; min-width:2px; }
+    .naik { color:#15803d; font-weight:700; } .turun { color:#b91c1c; font-weight:700; } .merah { color:#b91c1c; font-weight:700; }
+    .contoh { font-size:12px; color:rgba(3,69,67,.7); background:rgba(3,69,67,.04); border-radius:8px; padding:6px 8px; margin-top:4px; }
+    .contoh a { font-size:11px; }
+    .scroll-x { overflow-x:auto; }
+    .kata { display:inline-flex; gap:4px; align-items:center; font-size:12px; padding:4px 10px; border-radius:999px; border:1.5px solid rgba(3,69,67,.15); margin:3px; background:#fff; }
+    .kata button { border:none; background:none; cursor:pointer; color:var(--green); font-weight:700; padding:0 2px; }
+    textarea.isian { width:100%; padding:10px; border-radius:8px; border:1.5px solid rgba(3,69,67,.15); font-size:13px; font-family:ui-monospace, Menlo, monospace; line-height:1.6; }
+    details summary { cursor:pointer; font-weight:700; font-size:14px; }
+  </style>
+</head>
+<body>
+<div class="layout">
+  <nav id="sidebar"></nav>
+  <main class="main">
+    <div style="margin-bottom:12px">
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">🔎 Barang Dicari</h1>
+      <p class="kecil" style="margin-top:4px">Khusus Owner. Barang yang ditanyakan customer per bulan — dari <b>chat WA toko</b> (Arsip WA) dan <b>chat aplikasi</b> (konsultasi) — beserta berapa yang jadi order. Barang yang banyak ditanya tapi jarang jadi order perlu dicek: harga, stok, atau order dibawa admin ke luar.</p>
+    </div>
+    <div class="kotak alat">
+      <label class="kecil">Bulan <input type="month" id="bulan"></label>
+      <label class="kecil">Sumber <select id="sumber"><option value="">WA + chat aplikasi</option><option value="wa">WA saja</option><option value="app">Chat aplikasi saja</option></select></label>
+      <button class="btn btn-ghost btn-sm" onclick="unduhExcel()">⬇ Excel</button>
+    </div>
+    <div id="isi"><div class="kotak kecil">⏳ Memuat…</div></div>
+
+    <div class="kotak">
+      <details id="dKelompok">
+        <summary>⚙️ Kelompok barang & kata kunci</summary>
+        <p class="kecil" style="margin:8px 0">Satu baris = satu kelompok: <code>Nama kelompok: kata1, kata2, kata3</code>. Pesan customer yang mengandung salah satu kata dihitung untuk kelompok itu (huruf besar/kecil tidak berpengaruh). Tambahkan sebutan yang biasa dipakai customer, mis. <code>Kaos olahraga: kaos olahraga, baju olga, kaos olga</code>. Awalnya diisi otomatis dari Daftar Harga.</p>
+        <textarea class="isian" id="kelompokTeks" rows="12"></textarea>
+        <div class="alat" style="margin-top:8px">
+          <button class="btn btn-primary btn-sm" onclick="simpanKelompok()">💾 Simpan & hitung ulang</button>
+          <button class="btn btn-ghost btn-sm" onclick="isiDariHarga()">↺ Isi ulang dari Daftar Harga</button>
+        </div>
+      </details>
+    </div>
+  </main>
+</div>
+<script type="module">
+  import { db } from './js/config.js'
+  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { DIVISIONS } from './js/utils.js'
+  import { collection, query, where, getDocs, getDoc, doc, setDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const norm = s => ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' '
+  const ms = t => t?.toMillis ? t.toMillis() : t?.seconds ? t.seconds * 1000 : typeof t === 'number' ? t : t ? new Date(t).getTime() : 0
+  const digit = s => { const d = String(s || '').replace(/\D/g, ''); return d.startsWith('0') ? '62' + d.slice(1) : d }
+  // kata umum chat yang bukan nama barang (untuk daftar "kata sering muncul")
+  const UMUM = new Set(('kak ka kakak min admin mimin mau ingin pesan order orderan berapa brp harga harganya ya iya yaa yg yang ada bisa gak ga nggak ngga enggak tidak tdk dan di ke dari untuk buat utk sama itu ini apa saya aku sy kami kita ok oke okey okay oh terima kasih makasih trims thanks halo hallo hai hi selamat pagi siang sore malam assalamualaikum waalaikumsalam salam pak bu bapak ibu mas mba mbak dong deh nih sih aja saja juga lagi udah sudah blm belum kalau kalo klo kl gimana gmn bagaimana pcs biji buah lusin minimal maks jadi bang gan sis punya pakai pake mohon info tanya nanya tolong ready stok stock warna ukuran size nya kah lah pun dengan dgn atau kan tapi tp karena krn dulu nanti besok hari jam kirim alamat transfer tf dp lunas bayar rekening norek a n berapaan kira kira kirakira bs gk ndak ok sip siap baik baiklah boleh mohon bantu bantuannya wa nomor no hp chat foto gambar desain design contoh model seperti kayak kaya gini begini gitu begitu yang mana mana kapan selesai berapa lama lama cepat jadinya totalnya total semua sekalian satu dua tiga empat lima enam tujuh delapan sembilan sepuluh ratus ribu rb k jt juta s m l xl xxl').split(/\s+/))
+  let profil, kelompok = [], data = null, cache = {}
+
+  requireAuth(async p => {
+    if (p.role !== 'owner') { location.href = 'orders.html'; return }
+    profil = p; await dataAuthReady
+    const n = new Date(); document.getElementById('bulan').value = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`
+    document.getElementById('bulan').addEventListener('change', muat)
+    document.getElementById('sumber').addEventListener('change', render)
+    const s = await getDoc(doc(db, 'settings', 'barang_dicari')).catch(() => null)
+    if (s?.exists() && Array.isArray(s.data().kelompok) && s.data().kelompok.length) kelompok = s.data().kelompok
+    else kelompok = await kelompokDariHarga()
+    document.getElementById('kelompokTeks').value = keTeks(kelompok)
+    muat()
+  })
+
+  // ── Kelompok barang ──
+  const keTeks = k => k.map(g => `${g.nama}: ${g.kata.join(', ')}`).join('\n')
+  const dariTeks = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const i = l.indexOf(':'); const nama = (i > 0 ? l.slice(0, i) : l).trim()
+    const kata = (i > 0 ? l.slice(i + 1) : l).split(',').map(x => x.trim().toLowerCase()).filter(x => x.length >= 2)
+    return { nama, kata: [...new Set(kata.length ? kata : [nama.toLowerCase()])] }
+  }).filter(g => g.nama).slice(0, 200)
+  async function kelompokDariHarga() {
+    const snaps = await Promise.all(DIVISIONS.map(d => getDoc(doc(db, 'price_list', d)).catch(() => null)))
+    const m = new Map()
+    snaps.forEach(s => (s?.exists() ? s.data().items || [] : []).forEach(it => {
+      // inti nama: kata-kata awal sebelum angka/ukuran, maks 2 kata ("Kaos Sablon DTF A4" → "Kaos Sablon")
+      const kata = String(it.name || '').replace(/[()[\]\/+|-]/g, ' ').split(/\s+/).filter(Boolean)
+      const inti = []; for (const w of kata) { if (/\d/.test(w) || inti.length >= 2) break; inti.push(w) }
+      if (!inti.length) return
+      const nama = inti.map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ')
+      if (!m.has(nama.toLowerCase())) m.set(nama.toLowerCase(), { nama, kata: [nama.toLowerCase()] })
+    }))
+    return [...m.values()].sort((a, b) => a.nama.localeCompare(b.nama)).slice(0, 150)
+  }
+  window.isiDariHarga = async () => { if (!confirm('Ganti isi kelompok dengan hasil dari Daftar Harga? Kata kunci tambahan yang sudah Bapak tulis akan hilang.')) return; document.getElementById('kelompokTeks').value = keTeks(await kelompokDariHarga()) }
+  window.simpanKelompok = async () => {
+    kelompok = dariTeks(document.getElementById('kelompokTeks').value)
+    try { await setDoc(doc(db, 'settings', 'barang_dicari'), { kelompok, diubahOleh: profil.name || '', diubahAt: Timestamp.now() }); document.getElementById('kelompokTeks').value = keTeks(kelompok); render() }
+    catch (e) { alert('Gagal menyimpan: ' + e.message) }
+  }
+  window.tambahKata = kata => {
+    const ta = document.getElementById('kelompokTeks'); const nama = kata[0].toUpperCase() + kata.slice(1)
+    ta.value = ta.value.replace(/\s*$/, '') + `\n${nama}: ${kata}`
+    document.getElementById('dKelompok').open = true; ta.focus(); ta.scrollTop = ta.scrollHeight
+  }
+
+  // ── Ambil pesan customer satu bulan (WA + chat aplikasi) ──
+  const rentang = ym => { const [y, m] = ym.split('-').map(Number); return [new Date(y, m - 1, 1).getTime(), new Date(y, m, 1).getTime()] }
+  const blnLalu = ym => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+  async function pesanBulan(ym) {
+    if (cache[ym]) return cache[ym]
+    const [a, b] = rentang(ym), hasil = []
+    // WA: pesan masuk dari customer (arah difilter di sini supaya tidak perlu indeks gabungan)
+    const wa = await getDocs(query(collection(db, 'wa_pesan'), where('atMs', '>=', a), where('atMs', '<', b))).catch(() => ({ docs: [] }))
+    const waChat = {}
+    wa.docs.forEach(d => { const p = d.data(); if (p.arah !== 'masuk' || !p.teks) return
+      hasil.push({ sumber: 'wa', kunci: 'w_' + p.chatId, chatId: p.chatId, kontak: digit(p.customer), teks: p.diedit && p.teksEdit ? p.teks + ' ' + p.teksEdit : p.teks, at: p.atMs }) })
+    // Chat aplikasi: konsultasi yang dibuat / aktif bulan ini → pesan customer
+    const ks = await getDocs(query(collection(db, 'consultations'), where('createdAt', '>=', Timestamp.fromMillis(a - 30 * 864e5)), where('createdAt', '<', Timestamp.fromMillis(b)))).catch(() => ({ docs: [] }))
+    const kons = ks.docs.map(d => ({ id: d.id, ...d.data() }))
+    for (let i = 0; i < kons.length; i += 10) {
+      await Promise.all(kons.slice(i, i + 10).map(async k => {
+        const s = await getDocs(query(collection(db, 'chat_messages', k.id, 'messages'), where('senderRole', '==', 'customer'))).catch(() => ({ docs: [] }))
+        s.docs.forEach(d => { const m = d.data(), t = ms(m.createdAt); if (t < a || t >= b || !m.text) return
+          hasil.push({ sumber: 'app', kunci: 'k_' + k.id, token: k.id, jadi: k.status === 'converted' || !!k.orderId, teks: m.text, at: t, nama: k.customerName || '' }) })
+      }))
+    }
+    return (cache[ym] = hasil)
+  }
+
+  window.muat = async function () {
+    const ym = document.getElementById('bulan').value; if (!ym) return
+    document.getElementById('isi').innerHTML = '<div class="kotak kecil">⏳ Membaca chat customer bulan ini…</div>'
+    try {
+      const [a] = rentang(ym)
+      const [ini, lalu, ord] = await Promise.all([pesanBulan(ym), pesanBulan(blnLalu(ym)),
+        getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromMillis(a - 31 * 864e5)))).catch(() => ({ docs: [] }))])
+      // kontak → waktu order (untuk "jadi order" dari chat WA)
+      const orderKontak = {}
+      ord.docs.forEach(d => { const o = d.data(); if (o.status === 'draft') return; const k = digit(o.customerContact); if (k.length < 8) return; (orderKontak[k] = orderKontak[k] || []).push(ms(o.createdAt)) })
+      data = { ym, ini, lalu, orderKontak }
+      render()
+    } catch (e) { document.getElementById('isi').innerHTML = `<div class="kotak merah">Gagal memuat: ${esc(e.message)}</div>` }
+  }
+
+  function hitung(pesan, sumber, orderKontak) {
+    const pola = kelompok.map(g => ({ g, kata: g.kata.map(k => ' ' + norm(k).trim() + ' ') }))
+    const per = new Map(), cocokKunci = new Set(), tanpa = []
+    for (const p of pesan) {
+      if (sumber && p.sumber !== sumber) continue
+      const t = norm(p.teks); let kena = false
+      for (const { g, kata } of pola) {
+        if (!kata.some(k => k.trim() && t.includes(k))) continue
+        kena = true
+        const x = per.get(g.nama) || { nama: g.nama, cust: new Map(), contoh: [] }
+        if (!x.cust.has(p.kunci)) x.cust.set(p.kunci, p)
+        if (x.contoh.length < 4 && !x.contoh.some(c => c.kunci === p.kunci)) x.contoh.push(p)
+        per.set(g.nama, x)
+      }
+      if (kena) cocokKunci.add(p.kunci); else tanpa.push(p)
+    }
+    const jadi = p => p.sumber === 'app' ? p.jadi : (orderKontak[p.kontak] || []).some(t => t >= p.at - 864e5)
+    const baris = [...per.values()].map(x => { const cs = [...x.cust.values()]; return { nama: x.nama, tanya: cs.length, jadi: cs.filter(jadi).length, wa: cs.filter(c => c.sumber === 'wa').length, contoh: x.contoh } })
+      .sort((a, b) => b.tanya - a.tanya)
+    return { baris, cocokKunci, tanpa, semuaKunci: new Set(pesan.filter(p => !sumber || p.sumber === sumber).map(p => p.kunci)) }
+  }
+
+  window.render = function () {
+    if (!data) return
+    const sumber = document.getElementById('sumber').value
+    const h = hitung(data.ini, sumber, data.orderKontak), hl = hitung(data.lalu, sumber, data.orderKontak)
+    const lalu = Object.fromEntries(hl.baris.map(b => [b.nama, b.tanya]))
+    const maks = Math.max(1, ...h.baris.map(b => b.tanya))
+    const totTanya = h.baris.reduce((s, b) => s + b.tanya, 0), totJadi = h.baris.reduce((s, b) => s + b.jadi, 0)
+    const rata = totTanya ? totJadi / totTanya : 0
+    // kata yang sering muncul di pesan yang tidak cocok kelompok mana pun → calon kata kunci / barang baru
+    const frek = new Map()
+    for (const p of h.tanpa) {
+      const w = norm(p.teks).trim().split(' ').filter(x => x.length >= 3 && !/^\d+$/.test(x) && !UMUM.has(x))
+      const seen = new Set()
+      w.forEach((x, i) => { seen.add(x); if (i < w.length - 1) seen.add(x + ' ' + w[i + 1]) })
+      seen.forEach(k => frek.set(k, (frek.get(k) || 0) + 1))
+    }
+    const calon = [...frek.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || b[0].split(' ').length - a[0].split(' ').length).slice(0, 40)
+    data.tabel = h.baris
+    const tautan = c => c.sumber === 'wa' ? `<a href="arsip-wa.html?chat=${encodeURIComponent(c.chatId)}" target="_blank">buka WA</a>` : `<a href="inbox.html?t=${encodeURIComponent(c.token)}" target="_blank">buka chat</a>`
+    document.getElementById('isi').innerHTML = `
+      <div class="stat-grid">
+        <div class="stat"><b>${h.semuaKunci.size}</b><span>Customer yang chat</span></div>
+        <div class="stat"><b>${h.cocokKunci.size}</b><span>Menyebut barang tertentu</span></div>
+        <div class="stat"><b>${h.baris.length}</b><span>Jenis barang ditanyakan</span></div>
+        <div class="stat"><b>${Math.round(rata * 100)}%</b><span>Rata-rata jadi order</span></div>
+      </div>
+      <div class="kotak"><h2>📊 Barang paling dicari — ${esc(new Date(data.ym + '-01').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }))}</h2>
+        <div class="kecil" style="margin-bottom:8px">Dihitung per customer (satu customer yang menanyakan berkali-kali = 1). "Jadi order": konsultasi aplikasi yang berubah jadi order, atau nomor WA yang punya order sejak menanyakan. ⚠️ = minimal 5 penanya dan % jadi jauh di bawah rata-rata.</div>
+        ${h.baris.length ? `<div class="scroll-x"><table class="t"><tr><th>Barang</th><th style="width:30%"></th><th>Penanya</th><th>vs bln lalu</th><th>Jadi order</th><th>% jadi</th></tr>
+        ${h.baris.map(b => { const l = lalu[b.nama] || 0, d = b.tanya - l, pct = b.tanya ? b.jadi / b.tanya : 0, rendah = b.tanya >= 5 && pct < rata * 0.6
+          return `<tr><td><b>${esc(b.nama)}</b>${b.wa && b.wa < b.tanya ? `<div class="kecil">WA ${b.wa} · aplikasi ${b.tanya - b.wa}</div>` : ''}
+            <details><summary class="kecil" style="font-weight:400">contoh pesan</summary>${b.contoh.map(c => `<div class="contoh">"${esc(String(c.teks).slice(0, 140))}" — ${tautan(c)}</div>`).join('')}</details></td>
+            <td><div class="bar" style="width:${Math.round(b.tanya / maks * 100)}%"></div></td>
+            <td><b>${b.tanya}</b></td><td class="${d > 0 ? 'naik' : d < 0 ? 'turun' : ''}">${l ? (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) : (b.tanya ? 'baru' : '-')}</td>
+            <td>${b.jadi}</td><td class="${rendah ? 'merah' : ''}">${Math.round(pct * 100)}%${rendah ? ' ⚠️' : ''}</td></tr>` }).join('')}
+        </table></div>` : '<div class="kecil">Belum ada pesan customer yang cocok dengan kelompok barang bulan ini.' + (data.ini.length ? '' : ' (Belum ada chat customer tercatat — Arsip WA belum tersambung atau belum ada konsultasi di aplikasi.)') + '</div>'}
+      </div>
+      <div class="kotak"><h2>💡 Kata yang sering muncul tapi belum masuk kelompok</h2>
+        <div class="kecil" style="margin-bottom:6px">Dari ${h.tanpa.length} pesan customer yang tidak cocok kelompok mana pun. Kalau ternyata nama barang (termasuk yang <b>belum kita jual</b>), tekan ➕ untuk menjadikannya kelompok, lalu Simpan.</div>
+        ${calon.map(([k, n]) => `<span class="kata">${esc(k)} <b>${n}</b><button title="Jadikan kelompok" onclick="tambahKata('${esc(k)}')">➕</button></span>`).join('') || '<span class="kecil">Tidak ada.</span>'}
+      </div>`
+  }
+
+  window.unduhExcel = async function () {
+    if (!data?.tabel) return
+    if (!window.XLSX) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s) })
+    const ws = XLSX.utils.json_to_sheet(data.tabel.map(b => ({ Barang: b.nama, Penanya: b.tanya, 'Dari WA': b.wa, 'Jadi order': b.jadi, '% jadi': b.tanya ? Math.round(b.jadi / b.tanya * 100) : 0 })))
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Barang dicari'); XLSX.writeFile(wb, `barang-dicari_${data.ym}.xlsx`)
+  }
+</script>
+</body>
+</html>

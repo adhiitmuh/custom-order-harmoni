@@ -122,3 +122,10 @@ Meta mengirim salinan ke Worker. **Worker tidak pernah mengirim WA** (aturan "ta
 - `settings/wa_meta` {appId, configId, putih[]}. Rules: wa_* baca Owner; Owner hanya boleh menulis ditinjau/label; `wa_rahasia` tertutup.
 - Cek Customer ikut memakai `wa_chat` (chat WA yang nomornya tidak ada di `orders.customerContact`). Backup R2 hanya membersihkan prefix `backup-`.
 - `privasi.html` = Kebijakan Privasi publik (URL untuk aplikasi Meta).
+
+## 🔎 Barang Dicari (khusus Owner) — `barang-dicari.html`
+Laporan per bulan: barang yang ditanyakan customer. Sumber: `wa_pesan` arah `masuk` (rentang `atMs`, arah difilter di klien) + pesan `senderRole:'customer'`
+di `chat_messages/{token}/messages` untuk `consultations` (createdAt bulan ini − 30 hari). Dicocokkan (kata utuh, tanpa huruf besar/kecil) dengan
+`settings/barang_dicari.kelompok [{nama, kata[]}]` — awalnya dari inti nama item `price_list/*` (≤2 kata sebelum angka), diedit Owner sebagai teks "Nama: kata1, kata2".
+Dihitung per customer; "jadi order" = konsultasi `converted`/`orderId`, atau nomor WA yang ada di `orders.customerContact` sejak (tanya − 1 hari).
+Bandingkan bulan lalu, ⚠️ bila ≥5 penanya & % jadi < 60% rata-rata, daftar kata/bigram sering muncul di pesan yang tidak cocok (calon barang baru), ekspor Excel.
