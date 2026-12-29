@@ -20,7 +20,7 @@
     .div-info { flex:1; min-width:0; }
     .div-label { font-size:14px; font-weight:700; color:var(--black); }
     .div-meta  { font-size:11px; color:rgba(3,69,67,.45); margin-top:2px; }
-    .div-actions { display:flex; gap:6px; align-items:center; flex-shrink:0; }
+    .div-actions { display:flex; gap:6px; align-items:center; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end; }
     .order-btn { background:none; border:1px solid rgba(3,69,67,.15); border-radius:6px; padding:3px 7px; cursor:pointer; font-size:12px; color:rgba(3,69,67,.5); }
     .order-btn:hover { background:rgba(3,69,67,.05); }
     .order-btn:disabled { opacity:.25; cursor:default; }
@@ -125,6 +125,7 @@
   import { DIVISION_META, DIVISIONS, PRODUKSI_UNIT } from './js/utils.js'
   import { chatPusatKeDivisi } from './js/jalurChat.js?v=20261219a'
   import { loadNoWaDivisi, simpanNoWaDivisi } from './js/notifwa.js'
+  import { panelLinkChat } from './js/linkChat.js?v=20261229a'
 
   let allDivs = []
   let _noWa = {}   // nomor WA pemberitahuan per divisi (settings/divisi_wa)
@@ -194,11 +195,22 @@
         <div class="div-actions">
           <button class="order-btn" onclick="moveUp(${i})" ${i===0?'disabled':''}>▲</button>
           <button class="order-btn" onclick="moveDown(${i})" ${i===allDivs.length-1?'disabled':''}>▼</button>
+          <button class="btn btn-ghost btn-sm" onclick="lihatLinkChat('${d.key}')" title="Link chat customer untuk Pesan Sambutan WA">🔗 Link chat</button>
           <button class="btn btn-ghost btn-sm" onclick="openModal('${d.key}')">Edit</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleAktif('${d.key}')" style="color:${d.aktif===false?'#059669':'#b91c1c'}">${d.aktif===false?'Aktifkan':'Nonaktifkan'}</button>
         </div>
       </div>`).join('')
     document.getElementById('addWrap').style.display = ''
+  }
+
+  // Link chat customer (pusat) per divisi → dipasang di Pesan Sambutan WA divisi itu
+  window.lihatLinkChat = function(key) {
+    const ada = document.getElementById('lc-' + key); if (ada) { ada.remove(); return }
+    const d = allDivs.find(x => x.key === key); if (!d) return
+    const row = document.getElementById('row-' + key)
+    row.insertAdjacentHTML('afterend', `<div id="lc-${key}" style="margin:-4px 0 10px">${panelLinkChat({ divisi: key, labelDivisi: d.label || key,
+      penjawab: chatPusatKeDivisi(d, key) ? `admin divisi ${d.label || key}` : 'CS pusat' })}${d.aktif === false ? '<div style="font-size:12px;color:#b91c1c;margin-top:4px">⚠️ Divisi ini nonaktif — link tidak bisa dibuka customer.</div>' : ''}
+      <div style="font-size:11px;color:rgba(3,69,67,.5);margin-top:4px">Link untuk WA pusat/divisi. Untuk WA cabang/titik, ambil link di halaman Lokasi supaya chat dibalas cabang itu.</div></div>`)
   }
 
   window.toggleHideInactive = function() {

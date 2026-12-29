@@ -82,6 +82,11 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 - `order.milikDivisi` (diisi saat order dibuat di new-order & Worker; dihitung ulang saat Owner pindah divisi; hanya Owner bisa ubah — rules): order yang jalurnya ke admin divisi = **milik pemilik divisi**. Laporan: dihitung internal (tanpa kewajiban modal) & dipisah dari omzet lokasi. Kewajiban Antar Pemilik: bila uang diterima pihak lain, **seluruh** pembayaran wajib diteruskan ke pemilik divisi. Order lama (tanpa field) tidak berubah.
 - order.html: banner "Yang membalas customer", kolom balas disembunyikan bagi yang bukan penjawab; inbox.html: konsultasi berdivisi ikut aturan pusat. Push & pengingat hanya ke penjawab (+Owner). Balasan di luar jalur → `chat_flags/{token}_{msgId}_jalur`.
 
+## Link chat dari WA toko (`mulai-chat.html`, `js/linkChat.js`) — Des 2026
+- Customer yang chat ke WA toko diarahkan lewat **Pesan Sambutan WA Business** (dipasang manual oleh toko — sistem tidak mengirim WA) ke `mulai-chat.html?d=<divisi>[&l=<lokasiId>]` → isi nama → Worker `POST /mulai-chat` membuat `consultations/{token}` {division, lokasiId, lokasiNama, sumber:'link-wa'} → redirect `chat.html?t=`. `GET /mulai-chat` = info divisi/lokasi (aktif saja). Anti-spam: isian jebakan `web`, nama tanpa nomor/link, maks 5 per jam per IP (`rate_mulai_chat/{hashIP}_{jam}`, hanya Worker). Token terakhir disimpan di localStorage → "Lanjutkan chat sebelumnya".
+- Link & pesan sambutan: Kelola Divisi → 🔗 Link chat (WA pusat/divisi) dan Lokasi → 🔗 Link chat (cabang/titik, pilih divisi; menampilkan siapa penjawabnya via `jalurChat`).
+- Konsultasi dengan `lokasiId` ikut jalur cabang: Inbox (lokMap dari `lokasi/{id}`), push `/push-chat`, `chat_status`.
+
 ## Pemantau chat (cron Worker `*/5 * * * *`, `runChatMonitor`)
 - `chat_status/{token}` (dibuat saat customer chat lewat `/push-chat`, atau staf kirim pesan → `/chat-aktif`): menunggu/menungguSejak/eskalasi/lastScanAt/admin terakhir. `chat_respon` = 1 baris per balasan (staff, detik, `bulan` WITA). Keduanya hanya Worker, dibaca Owner.
 - Kata mencurigakan dicek server (`POLA_CURIGA`) → `chat_flags/{token}_{msgId}` (id sama dengan yang ditulis order.html/inbox.html → tidak dobel; `sumber:'server'`).

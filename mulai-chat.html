@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chat dengan Harmoni</title>
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#034543">
+  <meta name="robots" content="noindex">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f4f0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;color:#282828}
+    .kartu{background:#fff;border-radius:18px;box-shadow:0 8px 30px rgba(3,69,67,.12);padding:28px 22px;width:100%;max-width:420px;text-align:center}
+    .ikon{font-size:48px;line-height:1}
+    h1{font-size:20px;color:#034543;margin:12px 0 4px}
+    .sub{font-size:13px;color:rgba(3,69,67,.6);margin-bottom:20px;line-height:1.5}
+    label{display:block;text-align:left;font-size:13px;font-weight:600;color:#034543;margin-bottom:6px}
+    input{width:100%;padding:13px 14px;border:1.5px solid #d5e3df;border-radius:12px;font-size:16px;outline:none}
+    input:focus{border-color:#034543}
+    .jebakan{position:absolute;left:-9999px;opacity:0;height:0;width:0}
+    button{width:100%;padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;margin-top:14px;background:#034543;color:#fff}
+    button.kedua{background:#e8f1ef;color:#034543}
+    button:disabled{opacity:.6;cursor:wait}
+    .galat{display:none;margin-top:12px;font-size:13px;color:#b91c1c;background:#fee2e2;border-radius:10px;padding:10px}
+    .catatan{font-size:11px;color:rgba(3,69,67,.45);margin-top:16px;line-height:1.5}
+  </style>
+</head>
+<body>
+  <div class="kartu" id="kartu">
+    <div class="ikon">💬</div>
+    <h1>Memuat…</h1>
+  </div>
+<script>
+  const WORKER_URL = 'https://harmoni-order-api.adhiitmuh.workers.dev'
+  const CHAT_URL = 'chat.html?t='
+  const q = new URLSearchParams(location.search)
+  const d = q.get('d') || '', l = q.get('l') || ''
+  const kunciLama = 'mulai_chat_' + d + '_' + l
+  const kartu = document.getElementById('kartu')
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+  function gagal(pesan) {
+    kartu.innerHTML = `<div class="ikon">🔗</div><h1>Link tidak bisa dibuka</h1><p class="sub">${esc(pesan)}</p>`
+  }
+
+  async function mulai() {
+    if (!d) return gagal('Link tidak lengkap. Silakan minta link terbaru ke toko ya Kak.')
+    let info
+    try {
+      const r = await fetch(`${WORKER_URL}/mulai-chat?d=${encodeURIComponent(d)}${l ? '&l=' + encodeURIComponent(l) : ''}`)
+      info = await r.json()
+      if (!r.ok) return gagal(info.error || 'Link tidak valid.')
+    } catch (e) { return gagal('Koneksi bermasalah. Coba muat ulang halaman ini ya Kak.') }
+    const lama = localStorage.getItem(kunciLama)
+    const tempat = info.lokasi?.nama ? ` · ${esc(info.lokasi.nama)}` : ''
+    kartu.innerHTML = `
+      <div class="ikon">${esc(info.divisi.icon || '💬')}</div>
+      <h1>Chat ${esc(info.divisi.label)}</h1>
+      <p class="sub">Harmoni${tempat}<br>Tanya harga, kirim desain, pesan & cek progres — semua di satu tempat.</p>
+      ${lama ? `<button type="button" onclick="location.href='${CHAT_URL}' + encodeURIComponent(localStorage.getItem(kunciLama))">💬 Lanjutkan chat sebelumnya</button>
+        <p class="sub" style="margin:18px 0 10px">atau mulai chat baru:</p>` : ''}
+      <form id="form" autocomplete="on">
+        <label for="nama">Nama Kakak</label>
+        <input id="nama" name="name" autocomplete="name" maxlength="60" placeholder="Contoh: Budi / SMA 5 Makassar" required>
+        <input class="jebakan" id="web" name="web" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <button type="submit" id="tombol" class="${lama ? 'kedua' : ''}">Mulai chat</button>
+        <div class="galat" id="galat"></div>
+      </form>
+      <p class="catatan">Demi keamanan, jangan kirim nomor HP atau transfer ke rekening pribadi. Pembayaran hanya ke rekening resmi toko.</p>`
+    document.getElementById('form').addEventListener('submit', kirim)
+  }
+
+  async function kirim(e) {
+    e.preventDefault()
+    const btn = document.getElementById('tombol'), galat = document.getElementById('galat')
+    const nama = document.getElementById('nama').value.trim()
+    galat.style.display = 'none'
+    if (nama.length < 2) { galat.textContent = 'Isi nama dulu ya Kak.'; galat.style.display = 'block'; return }
+    btn.disabled = true; btn.textContent = 'Menyiapkan chat…'
+    try {
+      const r = await fetch(WORKER_URL + '/mulai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ d, l, nama, web: document.getElementById('web').value }) })
+      const h = await r.json()
+      if (!r.ok || !h.chatToken) throw new Error(h.error || 'Gagal memulai chat')
+      localStorage.setItem(kunciLama, h.chatToken)
+      location.href = CHAT_URL + encodeURIComponent(h.chatToken)
+    } catch (err) {
+      galat.textContent = err.message || 'Gagal memulai chat. Coba lagi ya Kak.'; galat.style.display = 'block'
+      btn.disabled = false; btn.textContent = 'Mulai chat'
+    }
+  }
+  mulai()
+</script>
+</body>
+</html>

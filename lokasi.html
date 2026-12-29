@@ -124,7 +124,9 @@
 
 <script type="module">
   import { db } from './js/config.js'
-  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { requireAuth, dataAuthReady, getActiveDivisions } from './js/auth.js'
+  import { panelLinkChat } from './js/linkChat.js?v=20261229a'
+  import { jalurChat } from './js/jalurChat.js?v=20261219a'
   import { collection, getDocs, doc, setDoc, updateDoc, deleteDoc, Timestamp, orderBy, query } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { LOKASI_TIPE_LABEL, LOKASI_TIPE_ICON, DIVISIONS, DIVISION_META } from './js/utils.js'
 
@@ -177,7 +179,7 @@
     const sorted = [...lokasiList].sort((a,b) => order.indexOf(a.tipe) - order.indexOf(b.tipe) || a.nama?.localeCompare(b.nama))
 
     el.innerHTML = sorted.map(l => `
-      <div class="lokasi-card" style="${l.aktif===false?'opacity:.5':''}">
+      <div class="lokasi-card" id="lok-${l.id}" style="${l.aktif===false?'opacity:.5':''}">
         <div style="font-size:28px;line-height:1;flex-shrink:0">${LOKASI_TIPE_ICON[l.tipe]||'📍'}</div>
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
@@ -193,10 +195,30 @@
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-shrink:0">
+          ${l.tipe !== 'pusat' && l.aktif !== false ? `<button onclick="lihatLinkChat('${l.id}')" class="btn btn-ghost btn-sm" title="Link chat customer untuk Pesan Sambutan WA cabang ini">🔗 Link chat</button>` : ''}
           <button onclick="editLokasi('${l.id}')" class="btn btn-ghost btn-sm">Edit</button>
           <button onclick="toggleAktif('${l.id}',${l.aktif!==false})" class="btn btn-ghost btn-sm" style="color:${l.aktif===false?'#059669':'#b91c1c'}">${l.aktif===false?'Aktifkan':'Nonaktifkan'}</button>
         </div>
       </div>`).join('')
+  }
+
+  // Link chat customer per cabang/titik: pilih divisi → link ?d=divisi&l=lokasi (dibalas sesuai jalur chat)
+  window.lihatLinkChat = async function(id) {
+    const ada = document.getElementById('lc-' + id); if (ada) { ada.remove(); return }
+    const l = lokasiList.find(x => x.id === id); if (!l) return
+    const divs = await getActiveDivisions()
+    const card = document.getElementById('lok-' + id)
+    card.insertAdjacentHTML('afterend', `<div id="lc-${id}" style="margin:-4px 0 12px;padding:12px;border-radius:12px;background:var(--white);border:1.5px solid rgba(3,69,67,.07)">
+      <label style="font-size:12px;font-weight:600;color:var(--green)">Link chat ${l.nama} untuk divisi:
+        <select id="lc-div-${id}" class="form-control" style="margin-top:4px" onchange="isiLinkChat('${id}')">${divs.map(d => `<option value="${d.key}" ${d.key === l.divisiPemilik ? 'selected' : ''}>${d.icon || ''} ${d.label || d.key}</option>`).join('')}</select></label>
+      <div id="lc-isi-${id}"></div></div>`)
+    window.__divsLc = divs; isiLinkChat(id)
+  }
+  window.isiLinkChat = function(id) {
+    const l = lokasiList.find(x => x.id === id), divs = window.__divsLc || []
+    const key = document.getElementById('lc-div-' + id).value, d = divs.find(x => x.key === key) || { key, label: key }
+    const jalur = jalurChat({ division: key, lokasiId: id }, { [id]: l }, Object.fromEntries(divs.map(x => [x.key, x])))
+    document.getElementById('lc-isi-' + id).innerHTML = panelLinkChat({ divisi: key, labelDivisi: d.label || key, lokasiId: id, penjawab: jalur.label })
   }
 
   window.openForm = function() {

@@ -246,7 +246,7 @@ import { resetMentionCount } from './js/mentions.js'
 import { jalurChat, bolehBalasCustomer } from './js/jalurChat.js?v=20261219a'
 import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
 import {
-  collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, setDoc, Timestamp, where, getDocs
+  collection, doc, query, orderBy, onSnapshot, updateDoc, addDoc, setDoc, Timestamp, where, getDocs, getDoc
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
 import { timeAgo, DIVISION_META, DIVISIONS, hasContactInfo, detectSuspiciousMsg } from './js/utils.js'
 import { compressImage } from './js/image.js'
@@ -622,7 +622,9 @@ window.sendReply = async function() {
   if (isConsultation && thread.division) {
     try {
       const divs = await getActiveDivisions()
-      const jalur = jalurChat({ division: thread.division, lokasiId: thread.lokasiId || '' }, {}, Object.fromEntries(divs.map(d => [d.key, d])))
+      const lokMap = {}   // konsultasi dari link chat cabang (mulai-chat.html?l=…) → jalur cabang
+      if (thread.lokasiId) { const ls = await getDoc(doc(db, 'lokasi', thread.lokasiId)).catch(() => null); if (ls?.exists()) lokMap[thread.lokasiId] = ls.data() }
+      const jalur = jalurChat({ division: thread.division, lokasiId: thread.lokasiId || '' }, lokMap, Object.fromEntries(divs.map(d => [d.key, d])))
       if (!bolehBalasCustomer(profile, jalur)) { alert(`Konsultasi ini dibalas oleh ${jalur.label}.\n${jalur.alasan}.`); return }
     } catch (e) { console.warn('[jalur chat]', e) }
   }

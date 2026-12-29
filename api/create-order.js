@@ -130,6 +130,9 @@ export default {
     // PIN Kepala Cabang dicek di server (hash di pin_kepala, tidak bisa dibaca dari aplikasi)
     if (request.method === 'POST' && url.pathname === '/cek-pin') return handleCekPin(request, env)
     if (request.method === 'POST' && url.pathname === '/set-pin') return handleSetPin(request, env)
+    // Link chat per divisi/lokasi (dipasang di Pesan Sambutan WA toko): customer memulai konsultasi sendiri
+    if (request.method === 'GET' && url.pathname === '/mulai-chat') return handleMulaiChatInfo(url, env)
+    if (request.method === 'POST' && url.pathname === '/mulai-chat') return handleMulaiChat(request, env)
     // Halaman supplier: data pesanan versi bersih (tanpa harga, kontak & nama customer)
     if (request.method === 'GET' && url.pathname === '/supplier-order') return handleSupplierOrder(url, env)
 
@@ -1137,6 +1140,55 @@ async function handleStartConsultation(request, env, token) {
 
   const chatUrl = `https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${chatToken}`
   return json({ success: true, chatToken, chatUrl })
+}
+
+// ── LINK CHAT DIVISI (mulai-chat.html?d=divisi&l=lokasi) ──
+// Customer yang chat ke WA toko diarahkan (lewat Pesan Sambutan WA, diatur manual oleh toko) ke link ini.
+// Konsultasi dibuat dengan division + lokasiId → jalur balas & notifikasi mengikuti aturan jalur chat.
+async function cekLinkChat(d, l, env, token) {
+  d = String(d || ''); l = String(l || '')
+  if (!/^[a-z0-9-]{2,40}$/.test(d)) return { err: 'Link tidak valid' }
+  if (l && !/^[A-Za-z0-9_-]{1,80}$/.test(l)) return { err: 'Link tidak valid' }
+  const pid = env.FIREBASE_PROJECT_ID
+  const [dv, lk] = await Promise.all([firestoreGet(pid, token, `divisions/${d}`).catch(() => null), l ? firestoreGet(pid, token, `lokasi/${l}`).catch(() => null) : null])
+  const div = dv?.fields ? parseFields(dv.fields) : null
+  if (!div || div.aktif === false) return { err: 'Divisi tidak ditemukan atau sedang tidak aktif' }
+  const lok = lk?.fields ? parseFields(lk.fields) : null
+  if (l && (!lok || lok.aktif === false)) return { err: 'Lokasi tidak ditemukan atau sedang tidak aktif' }
+  return { d, l, div, lok }
+}
+async function handleMulaiChatInfo(url, env) {
+  const token = await getFirebaseToken(env)
+  const c = await cekLinkChat(url.searchParams.get('d'), url.searchParams.get('l'), env, token)
+  if (c.err) return json({ error: c.err }, 404)
+  return json({ ok: true, divisi: { key: c.d, label: c.div.label || c.d, icon: c.div.icon || '' }, lokasi: c.lok ? { nama: c.lok.nama || '' } : null })
+}
+async function handleMulaiChat(request, env) {
+  const body = await request.json().catch(() => null)
+  if (!body || body.web) return json({ error: 'Data tidak valid' }, 400)   // body.web = isian jebakan bot
+  const nama = String(body.nama || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  if (nama.length < 2) return json({ error: 'Nama wajib diisi' }, 400)
+  if (/(\+?62|0)8\d{6,}|@|https?:/i.test(nama)) return json({ error: 'Isi nama saja (tanpa nomor/link)' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const c = await cekLinkChat(body.d, body.l, env, token)
+  if (c.err) return json({ error: c.err }, 404)
+  // Batas 5 konsultasi baru per jam per alamat internet (anti-spam)
+  const ip = request.headers.get('CF-Connecting-IP') || 'x'
+  const h = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip)))).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('')
+  const jam = new Date().toISOString().slice(0, 13).replace(/\D/g, '')
+  const rl = await firestoreGet(pid, token, `rate_mulai_chat/${h}_${jam}`).catch(() => null)
+  const n = Number(rl?.fields?.n?.integerValue || 0)
+  if (n >= 5) return json({ error: 'Terlalu banyak percobaan. Coba lagi sebentar lagi ya Kak.' }, 429)
+  await firestoreSet(pid, token, `rate_mulai_chat/${h}_${jam}`, fsFields({ n: n + 1, at: new Date() })).catch(() => {})
+  const chatToken = generateChatToken(), now = new Date().toISOString()
+  await firestoreSet(pid, token, `consultations/${chatToken}`, {
+    token: { stringValue: chatToken }, customerName: { stringValue: nama }, division: { stringValue: c.d },
+    lokasiId: { stringValue: c.l }, lokasiNama: { stringValue: c.lok?.nama || '' }, sumber: { stringValue: 'link-wa' },
+    agentSessionId: { stringValue: '' }, status: { stringValue: 'open' }, lastMessage: { stringValue: '' },
+    lastMessageAt: { timestampValue: now }, unreadCount: { integerValue: '0' }, hasFlag: { booleanValue: false },
+    createdAt: { timestampValue: now }, updatedAt: { timestampValue: now },
+  })
+  return json({ success: true, chatToken, chatUrl: `https://adhiitmuh.github.io/custom-order-harmoni/chat.html?t=${chatToken}` })
 }
 
 function detectRedFlag(content) {
@@ -2346,9 +2398,9 @@ async function handlePushChat(chatToken, env) {
   const judul = order ? `💬 ${nama} · ${order.orderNumber || ''}` : `💬 Konsultasi baru · ${nama}`
   const urlTuju = order ? `https://adhiitmuh.github.io/custom-order-harmoni/order.html?id=${order.id}#chat`
                         : 'https://adhiitmuh.github.io/custom-order-harmoni/inbox.html'
-  let divKons = ''
-  if (!order) { const k = await firestoreGet(pid, token, `consultations/${chatToken}`); divKons = k?.fields?.division?.stringValue || '' }
-  const jalur = jalurChatW(order ? order.division : divKons, order ? order.lokasiId : '', await konteksJalur(pid, token))
+  let divKons = '', lokKons = ''
+  if (!order) { const k = await firestoreGet(pid, token, `consultations/${chatToken}`); divKons = k?.fields?.division?.stringValue || ''; lokKons = k?.fields?.lokasiId?.stringValue || '' }
+  const jalur = jalurChatW(order ? order.division : divKons, order ? order.lokasiId : lokKons, await konteksJalur(pid, token))
   const semua = await firestoreListAll(pid, token, 'push_tokens')
   // hanya penjawab jalur ini (+ Owner) yang dapat notifikasi
   const target = Object.entries(semua).filter(([, t]) => penjawabCocok(t, jalur))
@@ -2418,7 +2470,7 @@ async function tandaiChatAktif(env, chatToken, tokenFs) {
     if (f.orderId) { const o = await firestoreGet(pid, token, `orders/${f.orderId}`); if (o?.fields) order = parseFields(o.fields) }
     await firestoreSet(pid, token, `chat_status/${chatToken}`, fsFields({
       token: chatToken, jenis: info?.fields ? 'order' : 'konsultasi', orderId: f.orderId || '', orderNumber: order?.orderNumber || f.orderNumber || '',
-      division: order?.division || f.division || '', lokasiId: order?.lokasiId || '', lokasiNama: order?.lokasiNama || '',
+      division: order?.division || f.division || '', lokasiId: order?.lokasiId || f.lokasiId || '', lokasiNama: order?.lokasiNama || f.lokasiNama || '',
       customerName: order?.customerName || f.customerName || '', menunggu: false, eskalasi: 0,
       lastScanAt: new Date(Date.now() - 6 * 3600 * 1000), lastActivityAt: new Date(), dibuatAt: new Date(),
     }))
