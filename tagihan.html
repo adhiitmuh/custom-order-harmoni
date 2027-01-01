@@ -71,6 +71,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, ordersQuery, canSeeOrder } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { getDocs, getDoc, doc, updateDoc, collection, Timestamp, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, STATUS_LABEL } from './js/utils.js'
   import { statusTagihan, pesanTagihan, pesanTagihanGabung, linkWaCustomer, HASIL_TAGIH, ULANG_HARI } from './js/tagihan.js?v=20261218a'
@@ -95,7 +96,7 @@
     paymentInfo = pi?.exists?.() ? pi.data() : null
     lokasiList = lSnap.docs.map(d => ({ id: d.id, ...d.data() }))
     const hari = tglLokal()
-    data = oSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => canSeeOrder(o, p))
+    data = (await isiKontakOwner(p, oSnap.docs.map(d => ({ id: d.id, ...d.data() })))).filter(o => canSeeOrder(o, p))
       .map(o => ({ o, s: statusTagihan(o, hari) })).filter(x => x.s)
     const loks = [...new Set(data.map(x => x.o.lokasiId || ''))]
     const fl = document.getElementById('fLokasi')
@@ -183,7 +184,7 @@
   }
 
   // ── Per customer: semua nota belum lunas dengan nomor WA yang sama + total ──
-  const kunciCust = o => { const d = String(o.customerContact || '').replace(/\D/g, '').replace(/^0/, '62').replace(/^8/, '628'); return d.length >= 9 ? d : 'nama:' + String(o.customerName || '').toUpperCase().trim() }
+  const kunciCust = kunciPelanggan
   function grupCustomer(semua) {
     const m = new Map()
     semua.forEach(x => { const k = kunciCust(x.o); (m.get(k) || m.set(k, []).get(k)).push(x) })

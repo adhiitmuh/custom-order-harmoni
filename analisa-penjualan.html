@@ -109,6 +109,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META } from './js/utils.js'
 
@@ -140,7 +141,7 @@
     document.getElementById('info').textContent = 'Memuat order…'
     const [oS, lS] = await Promise.all([getDocs(collection(db, 'orders')).catch(() => ({ docs: [] })), getDocs(collection(db, 'lokasi')).catch(() => ({ docs: [] }))])
     lS.docs.forEach(d => { lokasiNama[d.id] = d.data().nama || d.id; document.getElementById('fLok').insertAdjacentHTML('beforeend', `<option value="${esc(d.id)}">${esc(d.data().nama)}</option>`) })
-    semua = oS.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => !['cancelled', 'draft'].includes(o.status)).map(o => ({ o, tgl: tglOrder(o), items: itemsOf(o), jual: Number(o.totalPrice) || 0, modal: Number(o.hargaModal) || 0 })).filter(x => x.tgl)
+    semua = (await isiKontakOwner(p, oS.docs.map(d => ({ id: d.id, ...d.data() })))).filter(o => !['cancelled', 'draft'].includes(o.status)).map(o => ({ o, tgl: tglOrder(o), items: itemsOf(o), jual: Number(o.totalPrice) || 0, modal: Number(o.hargaModal) || 0 })).filter(x => x.tgl)
     const divs = [...new Set(semua.map(x => x.o.division).filter(Boolean))].sort((a, b) => namaDiv(a).localeCompare(namaDiv(b)))
     document.getElementById('fDiv').insertAdjacentHTML('beforeend', divs.map(d => `<option value="${esc(d)}">${esc(namaDiv(d))}</option>`).join(''))
     ;['fPer', 'fDiv', 'fLok'].forEach(id => document.getElementById(id).addEventListener('change', render))

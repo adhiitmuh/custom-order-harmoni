@@ -48,6 +48,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { doc, getDoc, getDocs, collection, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, fmtCurrency } from './js/utils.js'
   import { labelRekening } from './js/pembayaran.js?v=20261116a'
@@ -77,6 +78,7 @@
     const s = await getDoc(doc(db, 'orders', id))
     if (!s.exists()) { document.getElementById('kw').innerHTML = '<p>Order tidak ditemukan</p>'; return }
     order = s.data()
+    await isiKontakOwner(profile, [order])
     const b = await getDocs(query(collection(db, 'pembayaran'), where('orderId', '==', id))).catch(() => ({ docs: [] }))
     // Koreksi yang menunjuk pembayaran asal (koreksiDari) dinettokan ke pembayaran itu; koreksi lain tampil sebagai baris pengembalian
     const semua = b.docs.map(d => ({ id: d.id, ...d.data() }))

@@ -255,7 +255,10 @@
     const el = document.getElementById('orderCust'); if (!el || d.length < 8) return
     const varian = [...new Set([d, d.startsWith('62') ? '0' + d.slice(2) : d, '+' + d, d.startsWith('0') ? '62' + d.slice(1) : d])]
     try {
-      const s = await getDocs(query(collection(db, 'orders'), where('customerContact', 'in', varian)))
+      const kp = await getDocs(query(collection(db, 'kontak_pelanggan'), where('kontak', '==', d.startsWith('0') ? '62' + d.slice(1) : d))).catch(() => ({ docs: [] }))
+      const [lama, baru] = await Promise.all([getDocs(query(collection(db, 'orders'), where('customerContact', 'in', varian))),
+        kp.docs.length ? getDocs(query(collection(db, 'orders'), where('pelangganId', 'in', kp.docs.slice(0, 30).map(x => x.id)))) : { docs: [] }])
+      const s = { docs: [...new Map([...lama.docs, ...baru.docs].map(o => [o.id, o])).values()] }
       el.innerHTML = s.docs.length ? '🧾 Order: ' + s.docs.map(o => `<a href="order.html?id=${encodeURIComponent(o.id)}" target="_blank">${esc(o.data().orderNumber || o.id)}</a>`).join(', ')
         : '<span style="color:#b45309">⚠️ Belum ada order tercatat dengan nomor ini</span>'
     } catch { el.textContent = '' }

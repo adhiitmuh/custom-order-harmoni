@@ -65,7 +65,7 @@
         <div class="form-group">
           <label>No. WhatsApp / Email <span class="req">*</span></label>
           <input type="text" id="customerContact" inputmode="tel" placeholder="08xx / email@…" required autocomplete="off">
-          <p class="form-hint">Isi nomor (atau ketik nama) — kalau customer lama, data &amp; riwayatnya muncul otomatis. Hanya terlihat Owner & CS.</p>
+          <p class="form-hint">Isi nomor (atau ketik nama) — kalau customer lama, data &amp; riwayatnya muncul otomatis. 🔒 Setelah order disimpan, nomor hanya bisa dilihat Owner.</p>
           <div id="returningCustomerHint" style="display:none;margin-top:8px;border-radius:10px;padding:10px 12px;font-size:12px;border:1.5px solid rgba(3,69,67,.15);background:rgba(3,69,67,.03)"></div>
         </div>
         <div class="form-group">
@@ -275,6 +275,7 @@
   import { db, storage } from './js/config.js'
   import { requireAuth, getProfile, dataAuthReady, getActiveDivisions, divisiSaya } from './js/auth.js'
   import { orderMilikDivisi } from './js/jalurChat.js?v=20261219b'
+  import { daftarkanKontak } from './js/kontak.js?v=20270102a'
   import { collection, doc, setDoc, runTransaction, getDocs, addDoc, where, query, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { compressImage } from './js/image.js'
   import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -375,24 +376,22 @@
   let lokasiList = []
   let _contactLookupTimer = null
 
-  function normalizeContact(c) {
-    return c.replace(/\s+/g, '').replace(/^0/, '62')
-  }
-
-  async function lookupReturningCustomer(raw) {
+  // Nomor pelanggan dicek di server (Worker) → pelangganId; nomor asli order lama tidak pernah dibaca aplikasi
+  // _pelangganPilih: customer lama yang dipilih dari saran nama (nomornya tidak ditampilkan, hanya samaran)
+  let _pelangganPilih = null, _kontakDicek = ''
+  async function lookupReturningCustomer(raw, pelangganId = null) {
     const hint = document.getElementById('returningCustomerHint')
-    if (!raw || raw.length < 5) { hint.style.display = 'none'; return }
-
-    // Cocokkan semua bentuk penulisan nomor: 0812…, 62812…, +62812…, dengan/tanpa spasi atau strip
-    const digit = raw.replace(/\D/g, '')
-    const inti = digit.replace(/^(62|0)/, '')
-    const kandidat = raw.includes('@') ? [raw, raw.toLowerCase()] : [raw, normalizeContact(raw), digit, '0' + inti, '62' + inti, '+62' + inti,
-      '0' + inti.replace(/(\d{3})(\d{4})(\d+)/, '$1-$2-$3'), '0' + inti.replace(/(\d{3})(\d{4})(\d+)/, '$1 $2 $3'), '+62 ' + inti.replace(/(\d{3})(\d{4})(\d+)/, '$1-$2-$3')]
-    const unik = [...new Set(kandidat.filter(Boolean))].slice(0, 30)
-    if (!raw.includes('@') && inti.length < 8) { hint.style.display = 'none'; return }
-    const snap = await getDocs(query(collection(db, 'orders'), where('customerContact', 'in', unik))).catch(() => ({ docs: [] }))
-    if (document.getElementById('customerContact').value.trim() !== raw) return // nomor sudah diganti
-    const docs = [...new Map(snap.docs.map(d => [d.id, d])).values()]
+    if (!pelangganId) {
+      if (!raw || raw.length < 5) { hint.style.display = 'none'; return }
+      const inti = raw.replace(/\D/g, '').replace(/^(62|0)/, '')
+      if (!raw.includes('@') && inti.length < 9) { hint.style.display = 'none'; return }
+      const r = await daftarkanKontak(raw, '', false).catch(e => ({ error: e.message }))
+      if (document.getElementById('customerContact').value.trim() !== raw) return // nomor sudah diganti
+      if (r.error) { hint.style.display = ''; hint.innerHTML = `<span style="color:#b91c1c">⚠️ ${escHtml(r.error)}</span>`; return }
+      pelangganId = r.pelangganId
+    }
+    const snap = pelangganId ? await getDocs(query(collection(db, 'orders'), where('pelangganId', '==', pelangganId))).catch(() => ({ docs: [] })) : { docs: [] }
+    const docs = snap.docs.filter(d => d.data().status !== 'draft')
     if (!docs.length) {
       hint.style.display = ''
       hint.innerHTML = `<span style="color:rgba(3,69,67,.55)">🆕 Customer baru — isi nama di bawah.</span>`
@@ -438,7 +437,7 @@
             return `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0;padding:5px 8px;background:#fff;border:1px solid rgba(3,69,67,.1);border-radius:8px">
               <span style="flex:1;min-width:150px;font-size:11px"><b>${escHtml(o.orderNumber || '')}</b> · ${DIVISION_META[o.division]?.label || o.division || ''}<br><span style="color:rgba(3,69,67,.55)">${o.orderItems.slice(0, 3).map(i => escHtml(i.name) + ' (' + (i.qty || 0) + ')').join(', ')}${o.orderItems.length > 3 ? ` +${o.orderItems.length - 3}` : ''}</span></span>
               <button type="button" class="btn btn-ghost btn-sm" style="padding:3px 9px;font-size:11px" onclick="ulangiItemOrder('${d.id}')">🔁 Ulangi item</button></div>` }).join('')}
-          <a href="crm.html?contact=${encodeURIComponent(raw)}" target="_blank" style="font-size:11px;color:var(--green);font-weight:600;text-decoration:none">Lihat riwayat lengkap →</a>
+          ${getProfile()?.role === 'owner' && raw ? `<a href="crm.html?contact=${encodeURIComponent(raw)}" target="_blank" style="font-size:11px;color:var(--green);font-weight:600;text-decoration:none">Lihat riwayat lengkap →</a>` : ''}
         </div>
       </div>`
   }
@@ -504,10 +503,10 @@
     const snap = await getDocs(query(collection(db, 'orders'), where('customerName', '>=', q), where('customerName', '<=', q + '\uf8ff'), limit(40))).catch(() => ({ docs: [] }))
     if (inp.value.trim().toUpperCase() !== q || document.getElementById('customerContact').value.trim()) return
     const per = new Map()
-    snap.docs.forEach(d => { const o = d.data(); if (!o.customerContact) return
-      const k = String(o.customerName || '').toUpperCase() + '|' + String(o.customerContact).replace(/\D/g, '').replace(/^(62|0)/, '')
-      const g = per.get(k) || { nama: String(o.customerName || '').toUpperCase(), kontak: o.customerContact, n: 0, akhir: 0, div: new Set() }
-      g.n++; g.div.add(o.division); const t = o.createdAt?.seconds || 0; if (t > g.akhir) { g.akhir = t; g.kontak = o.customerContact }
+    snap.docs.forEach(d => { const o = d.data(); if (!o.pelangganId) return
+      const k = String(o.customerName || '').toUpperCase() + '|' + o.pelangganId
+      const g = per.get(k) || { nama: String(o.customerName || '').toUpperCase(), pelangganId: o.pelangganId, samar: o.kontakSamar || '', n: 0, akhir: 0, div: new Set() }
+      g.n++; g.div.add(o.division); const t = o.createdAt?.seconds || 0; if (t > g.akhir) g.akhir = t
       per.set(k, g) })
     const daftar = [...per.values()].sort((a, b) => b.akhir - a.akhir).slice(0, 8)
     if (!daftar.length) return
@@ -516,18 +515,51 @@
     box.style.cssText = `position:absolute;left:${r.left + scrollX}px;top:${r.bottom + scrollY + 2}px;width:${Math.min(Math.max(r.width, 280), innerWidth - 16)}px;max-height:300px;overflow-y:auto;background:#fff;border:1.5px solid #034543;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);z-index:3000;font-size:12px`
     box.innerHTML = `<div style="padding:5px 10px;font-size:10px;font-weight:700;color:rgba(3,69,67,.5);background:#f6faf9">CUSTOMER LAMA — ketuk untuk pakai nomor & lihat riwayat</div>` +
       daftar.map((g, i) => `<div data-i="${i}" style="padding:8px 10px;cursor:pointer;border-top:1px solid rgba(3,69,67,.07)">
-        <b>${escHtml(g.nama)}</b> <span style="color:rgba(3,69,67,.55)">· ${escHtml(g.kontak)}</span>
+        <b>${escHtml(g.nama)}</b> <span style="color:rgba(3,69,67,.55)">· ${escHtml(g.samar)}</span>
         <div style="font-size:11px;color:rgba(3,69,67,.5)">${g.n} order · ${[...g.div].map(d => (DIVISION_META[d]?.icon || '') + ' ' + (DIVISION_META[d]?.label || d || '')).join(', ')}${g.akhir ? ' · terakhir ' + new Date(g.akhir * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</div></div>`).join('')
     box.addEventListener('pointerdown', () => { box._sentuh = true })
     box.querySelectorAll('[data-i]').forEach(el => el.onclick = () => {
       const g = daftar[+el.dataset.i]; box.remove()
       inp.value = g.nama; inp.dataset.otomatis = '1'
-      const c = document.getElementById('customerContact'); c.value = g.kontak
-      lookupReturningCustomer(g.kontak); debouncedSaveDraft?.()
+      pakaiPelangganLama({ pelangganId: g.pelangganId, samar: g.samar })
+      lookupReturningCustomer('', g.pelangganId); debouncedSaveDraft?.()
     })
     document.body.appendChild(box)
   }
+  // Customer lama dari saran nama: kolom nomor dikunci berisi samaran (nomor asli tetap di server)
+  function pakaiPelangganLama(p) {
+    _pelangganPilih = p
+    const c = document.getElementById('customerContact')
+    c.value = p.samar || '(nomor tersimpan)'; c.readOnly = true; c.style.background = 'rgba(3,69,67,.06)'
+    if (!document.getElementById('gantiNomorBtn')) c.insertAdjacentHTML('afterend', `<button type="button" id="gantiNomorBtn" class="btn btn-ghost btn-sm" style="margin-top:6px;font-size:11px">✏️ Pakai nomor lain</button>`)
+    document.getElementById('gantiNomorBtn').onclick = () => {
+      _pelangganPilih = null; c.readOnly = false; c.style.background = ''; c.value = ''; c.focus()
+      document.getElementById('gantiNomorBtn').remove(); document.getElementById('returningCustomerHint').style.display = 'none'
+    }
+  }
+
+  // Sebelum simpan: admin membacakan ulang nomor ke customer (setelah disimpan, nomor tidak bisa dilihat lagi)
+  function konfirmasiNomor(raw) {
+    const d = raw.replace(/\D/g, ''), lokal = d.startsWith('62') ? '0' + d.slice(2) : d
+    const tampil = raw.includes('@') ? raw : lokal.replace(/(\d{4})(?=\d)/g, '$1 ')
+    return new Promise(selesai => {
+      const bg = document.createElement('div')
+      bg.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:5000;display:flex;align-items:center;justify-content:center;padding:16px'
+      bg.innerHTML = `<div style="background:#fff;border-radius:16px;padding:22px 20px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.25)">
+        <div style="font-size:15px;font-weight:800;color:var(--green);margin-bottom:6px">📞 Cek nomor ke customer</div>
+        <div style="font-size:13px;color:rgba(3,69,67,.7);margin-bottom:14px">Bacakan ulang nomor ini ke customer dan pastikan benar. <b>Setelah order disimpan, nomor tidak bisa Anda lihat lagi</b> (hanya Owner).</div>
+        <div style="font-size:28px;font-weight:800;letter-spacing:.06em;text-align:center;font-family:monospace;background:rgba(3,69,67,.05);border:1.5px solid rgba(3,69,67,.15);border-radius:12px;padding:14px 8px;word-break:break-all">${escHtml(tampil)}</div>
+        <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+          <button type="button" class="btn btn-ghost" data-jawab="0" style="flex:1;justify-content:center">✏️ Perbaiki</button>
+          <button type="button" class="btn btn-primary" data-jawab="1" style="flex:2;justify-content:center">✓ Sudah dicek ke customer</button>
+        </div></div>`
+      bg.querySelectorAll('[data-jawab]').forEach(b => b.onclick = () => { bg.remove(); selesai(b.dataset.jawab === '1') })
+      document.body.appendChild(bg)
+    })
+  }
+
   document.getElementById('customerContact').addEventListener('input', function() {
+    _kontakDicek = ''
     clearTimeout(_contactLookupTimer)
     document.getElementById('returningCustomerHint').style.display = 'none'
     _contactLookupTimer = setTimeout(() => lookupReturningCustomer(this.value.trim()), 700)
@@ -542,7 +574,7 @@
       localStorage.setItem(DRAFT_KEY, JSON.stringify({
         division: selectedDiv,
         customerName: document.getElementById('customerName').value,
-        customerContact: document.getElementById('customerContact').value,
+        customerContact: _pelangganPilih ? '' : document.getElementById('customerContact').value,
         orderDate: document.getElementById('orderDate').value,
         dueDate: document.getElementById('dueDate').value,
         totalPrice: document.getElementById('totalPrice').value,
@@ -1508,6 +1540,15 @@
       errEl.textContent = 'Alasan/justifikasi diskon harus diisi'; errEl.style.display=''; return
     }
 
+    const rawKontak = document.getElementById('customerContact').value.trim()
+    if (!_pelangganPilih) {
+      if (!rawKontak) { errEl.textContent = 'Isi No. WhatsApp / Email customer'; errEl.style.display=''; return }
+      if (_kontakDicek !== rawKontak) {
+        if (!(await konfirmasiNomor(rawKontak))) { document.getElementById('customerContact').focus(); return }
+        _kontakDicek = rawKontak
+      }
+    }
+
     const btn = document.getElementById('submitBtn')
     const resetBtn = () => { btn.disabled = false; btn.textContent = 'Buat Order' }
     let _langkah = 'persiapan'
@@ -1556,12 +1597,17 @@
           buktiDp = await getDownloadURL(r)
         }
 
+        // Nomor disimpan Worker di kontak_pelanggan (hanya Owner); order hanya menyimpan pelangganId + samaran
+        let pel = _pelangganPilih
+        if (!pel) { setStatus('Menyimpan nomor pelanggan…'); pel = await daftarkanKontak(rawKontak, document.getElementById('customerName').value.trim().toUpperCase(), true) }
+
         setStatus('Menyimpan order…')
         await setDoc(doc(db,'orders',orderId), {
           orderNumber,
           division: selectedDiv,
           customerName: document.getElementById('customerName').value.trim().toUpperCase(),
-          customerContact: document.getElementById('customerContact').value.trim(),
+          pelangganId: pel.pelangganId,
+          kontakSamar: pel.samar || '',
           orderDate: document.getElementById('orderDate').value || tglLokal(),
           dueDate,
           designFiles,

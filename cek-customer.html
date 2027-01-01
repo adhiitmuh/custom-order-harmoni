@@ -58,6 +58,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { collection, query, where, getDocs, doc, setDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -88,7 +89,7 @@
       // Arsip WA (bila nomor WA toko sudah tersambung): chat WA yang tidak punya order dengan nomor yang sama
       const waChat = await getDocs(query(collection(db, 'wa_chat'), where('lastAtMs', '>=', batas.getTime()))).then(s => s.docs.map(d => ({ id: d.id, ...d.data() }))).catch(() => [])
       const kontakOrder = new Set()
-      if (waChat.length) (await getDocs(collection(db, 'orders')).catch(() => ({ docs: [] }))).docs.forEach(d => { const k = String(d.data().customerContact || '').replace(/\D/g, ''); if (k.length >= 8) kontakOrder.add(k.startsWith('0') ? '62' + k.slice(1) : k) })
+      if (waChat.length) (await isiKontakOwner({ role: 'owner' }, (await getDocs(collection(db, 'orders')).catch(() => ({ docs: [] }))).docs.map(d => d.data()))).forEach(o => { const k = String(o.customerContact || '').replace(/\D/g, ''); if (k.length >= 8) kontakOrder.add(k.startsWith('0') ? '62' + k.slice(1) : k) })
       const waTanpa = waChat.filter(c => c.lastMasukMs && c.lastKeluarMs && !kontakOrder.has(String(c.customer).replace(/\D/g, ''))).map(c => ({
         key: 'w_' + c.id, chatId: c.id, jenis: 'wa', nama: c.namaKontak || c.namaWa || ('0' + String(c.customer).slice(2)), divisi: 'WA toko ' + String(c.nomorToko || '').replace(/^62/, '0'),
         lokasi: '', dibuat: new Date(c.pertamaMs || c.lastAtMs), admin: ['(WA toko)'], pesan: c.lastTeks || '' }))

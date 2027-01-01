@@ -96,6 +96,7 @@
   import { DIVISIONS, DIVISION_META, STATUS_LABEL, STATUS_CLASS, fmtCurrency, fmtDate, paymentStatus, timeAgo, hasContactInfo, detectSuspiciousMsg, generateChatToken } from './js/utils.js'
   import { attachMentionAutocomplete, loadStaff, parseMentions, writeMentionNotifs, highlightMentions } from './js/mentions.js'
   import { tawarkanWaDivisi, linkOrder } from './js/notifwa.js'
+  import { isiKontakOwner, ubahKontakOrder, namaUntuk } from './js/kontak.js?v=20270102a'
   import { daftarPenjahit, pembayaranPenjahit, statusUpahPenjahit, cekUpahKet, totalDariKet } from './js/penjahit.js?v=20261208a'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
@@ -132,6 +133,14 @@
 
   // Link chat customer selalu ditaruh PALING ATAS pesan WA supaya customer tahu bisa chat lewat link ini
   const blokChatWa = url => url ? `💬 *CHAT ADMIN & PANTAU PESANAN DI SINI* 👇\n${url}\n_Tanya admin, kirim revisi desain & cek progres langsung dari link ini._` : ''
+
+  // Owner: ganti nomor WA customer (disimpan Worker di kontak_pelanggan)
+  window.gantiNomorCustomer = async function() {
+    const baru = prompt('Nomor WA customer (08…/62…/email):', order.customerContact || '')
+    if (baru === null || baru.trim() === (order.customerContact || '')) return
+    try { await ubahKontakOrder(orderId, baru.trim(), order.customerName); await loadOrder(getProfile()) }
+    catch (e) { alert('Gagal mengganti nomor: ' + e.message) }
+  }
 
   // Tombol manual — bypass cooldown, force-send notif
   // Tombol 🔔 Notif: buka WhatsApp ke customer berisi link chat (tidak ada WA otomatis)
@@ -218,6 +227,7 @@
     const snap = await getDoc(doc(db,'orders',orderId))
     if (!snap.exists()) { document.getElementById('pageContent').innerHTML = '<p>Order tidak ditemukan</p>'; return }
     order = { id: snap.id, ...snap.data() }
+    await isiKontakOwner(profile, [order])   // nomor asli hanya untuk Owner (kontak_pelanggan)
 
     // Cabang guard — non-owner hanya bisa akses order dari cabang mereka
     // Sama dengan daftar order (canSeeOrder); pembuat order selalu boleh membuka order buatannya
@@ -294,7 +304,7 @@
               <span class="mono" style="font-size:12px;color:rgba(3,69,67,.4)">${order.orderNumber}</span>
               <span class="badge ${STATUS_CLASS[order.status]}">${STATUS_LABEL[order.status]}</span>
             </div>
-            <h1 style="font-size:20px;font-weight:800;color:var(--black)">${esc(order.customerName)}</h1>
+            <h1 style="font-size:20px;font-weight:800;color:var(--black)">${esc(namaUntuk(order, profile))}</h1>
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap" class="no-print">
@@ -366,7 +376,7 @@
               <div><p style="font-size:11px;color:rgba(3,69,67,.45);margin-bottom:2px">Divisi</p><p style="font-weight:600">${meta.label||''}${profile.role === 'owner' ? ` <button onclick="pindahDivisi()" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:11px;margin-left:4px">✏️ Pindah divisi</button>` : ''}</p>${order.milikDivisi ? `<p style="font-size:10px;color:#0369a1;font-weight:700;margin-top:2px" title="Omzet & untung order ini milik pemilik divisi">🏷️ Milik pemilik divisi</p>` : ''}${(order.riwayatDivisi||[]).length ? `<p style="font-size:10px;color:rgba(3,69,67,.45);margin-top:2px">Dipindah dari ${(order.riwayatDivisi||[]).map(r => esc(DIVISION_META[r.dari]?.label || r.dari)).join(', ')}</p>` : ''}</div>
               <div><p style="font-size:11px;color:rgba(3,69,67,.45);margin-bottom:2px">Tanggal Pesan</p><p style="font-weight:600">${fmtDate(order.orderDate)}</p></div>
               <div><p style="font-size:11px;color:rgba(3,69,67,.45);margin-bottom:2px">Target Selesai</p><p style="font-weight:600">${fmtDate(order.dueDate)}</p>${order.originalDueDate && order.originalDueDate !== order.dueDate ? `<p style="font-size:11px;color:rgba(3,69,67,.4);text-decoration:line-through">Awal: ${fmtDate(order.originalDueDate)}</p>` : ''}</div>
-              ${showContact ? `<div><p style="font-size:11px;color:rgba(3,69,67,.45);margin-bottom:2px">Kontak</p><p style="font-weight:600;font-family:monospace">${order.customerContact||'-'}</p></div>` : ''}
+              ${profile.role === 'production' ? '' : `<div><p style="font-size:11px;color:rgba(3,69,67,.45);margin-bottom:2px">Kontak</p><p style="font-weight:600;font-family:monospace">${esc(showContact ? (order.customerContact || order.kontakSamar || '-') : (order.kontakSamar || '-'))}${showContact ? ` <button onclick="gantiNomorCustomer()" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:11px;margin-left:4px;font-family:inherit">✏️</button>` : ` <span title="Nomor lengkap hanya bisa dilihat Owner" style="font-family:inherit">🔒</span>`}</p></div>`}
               <div>
                 <p style="font-size:11px;color:rgba(3,69,67,.45);margin-bottom:2px">Lokasi Harmoni</p>
                 <div style="display:flex;align-items:center;gap:6px">
@@ -976,8 +986,8 @@
         </div>
       </div>
 
-      <!-- Chat Panel -->
-      <div class="card no-print" id="chat" style="margin-top:20px;scroll-margin-top:70px">
+      <!-- Chat Panel (produksi tidak berhubungan langsung dengan customer — koordinasi lewat chat internal) -->
+      <div class="card no-print" id="chat" style="margin-top:20px;scroll-margin-top:70px${profile.role === 'production' ? ';display:none' : ''}">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
           <div style="display:flex;align-items:center;gap:8px">
             <h2 style="font-size:14px;font-weight:700">💬 Chat Design</h2>
@@ -1416,8 +1426,8 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:22px">
             <div>
               <p style="font-size:10px;color:rgba(3,69,67,.4);letter-spacing:.06em;margin-bottom:6px">DITAGIHKAN KEPADA</p>
-              <div style="font-weight:800;font-size:17px;letter-spacing:-.02em">${esc(order.customerName)}</div>
-              ${showContact && order.customerContact ? `<div style="font-family:monospace;font-size:11px;color:rgba(3,69,67,.5);margin-top:3px">${order.customerContact}</div>` : ''}
+              <div style="font-weight:800;font-size:17px;letter-spacing:-.02em">${esc(namaUntuk(order, getProfile()))}</div>
+              ${showContact && order.customerContact ? `<div style="font-family:monospace;font-size:11px;color:rgba(3,69,67,.5);margin-top:3px">${esc(order.customerContact)}</div>` : ''}
               ${(order.lokasiNama || order.branch) ? `<div style="font-size:11px;color:rgba(3,69,67,.5);margin-top:3px">📍 ${esc(order.lokasiNama || order.branch)}</div>` : ''}
             </div>
             <div style="text-align:right">

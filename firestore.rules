@@ -73,11 +73,14 @@ service cloud.firestore {
       // Sesi anonim (customer/supplier) tidak bisa membaca order: supplier memakai Worker /supplier-order (data bersih)
       allow get: if isStaffAuth() && bolehOrderData(resource.data);
       allow list: if isStaffAuth() && bolehOrderData(resource.data);
-      allow create: if isStaffAuth() && bolehOrderData(request.resource.data) && approvalSahBaru(request.resource.data);
+      // Nomor pelanggan tidak boleh ditulis ke order — hanya Worker yang menyimpannya di kontak_pelanggan
+      allow create: if isStaffAuth() && bolehOrderData(request.resource.data) && approvalSahBaru(request.resource.data)
+        && !request.resource.data.keys().hasAny(['customerContact']);
       // Sesi anonim hanya boleh menyentuh penghitung chat & persentase progress
       // Tanda "sudah dicek di mutasi rekening" & "upah penjahit sudah ditransfer" hanya boleh diubah Owner
       allow update: if bolehOrderData(resource.data) && bolehOrderData(request.resource.data) && ((isStaffAuth()
           && approvalSahUbah()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['customerContact', 'pelangganId', 'kontakSamar'])
           && (isOwner() || !request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['paymentVerifiedAt', 'paymentVerifiedBy', 'paymentVerifiedAmount',
                        'tailorPayments', 'tailorPaid', 'tailorPaidBy', 'tailorPaidAt', 'milikDivisi'])))
@@ -249,7 +252,15 @@ service cloud.firestore {
       allow update: if isOwner();
       allow delete: if isOwner();
     }
-    // Catatan follow up order ulang per customer (id = nomor WA) — staf non pemilik divisi
+    // Nomor WA asli pelanggan — hanya Owner yang bisa membaca; ditulis Worker (/pelanggan/*).
+    // pelanggan_idx (nomor → pelangganId) tidak punya rule = tertutup untuk aplikasi.
+    match /kontak_pelanggan/{id} {
+      allow read: if isOwner();
+    }
+    match /kontak_order_lama/{id} {
+      allow read: if isOwner();
+    }
+    // Catatan follow up order ulang per customer (id = pelangganId; data lama id = nomor WA) — staf non pemilik divisi
     match /customer_followup/{id} {
       allow read, write: if isStaffAuth() && !isDivisiOwner();
     }

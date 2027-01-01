@@ -47,6 +47,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, canSeeOrder } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { collection, getDocs, doc, setDoc, where, query, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, DIVISIONS, fmtCurrency } from './js/utils.js'
 
@@ -69,8 +70,8 @@
     ])
     fS.docs.forEach(d => { fu[d.id] = d.data() })
     const per = {}
-    oS.docs.map(d => ({ id: d.id, ...d.data() })).filter(o => o.status !== 'cancelled' && canSeeOrder(o, p)).forEach(o => {
-      const k = noWa(o.customerContact); if (k.length < 9) return
+    ;(await isiKontakOwner(p, oS.docs.map(d => ({ id: d.id, ...d.data() })))).filter(o => o.status !== 'cancelled' && canSeeOrder(o, p)).forEach(o => {
+      const k = kunciPelanggan(o); if (k.startsWith('nama:')) return
       const c = per[k] = per[k] || { k, nama: o.customerName, kontak: o.customerContact, orders: [] }
       c.orders.push({ ...o, tgl: tglDari(o.createdAt) })
     })
@@ -118,7 +119,9 @@
     const c = pelanggan.find(x => x.k === k); if (!c) return
     const o = c.terakhir, item = (o.orderItems || []).map(i => i.name).filter(Boolean).slice(0, 2).join(' & ') || DIVISION_META[o.division]?.label || 'pesanan'
     const teks = `Halo ${c.nama} 👋\n\nTerima kasih sudah pernah order *${item}* di Harmoni (${BLN(o.tgl)}).\n\nKalau tahun ini ada kebutuhan lagi, kami siap bantu — bisa pakai desain yang sama supaya lebih cepat. Mau kami kirimkan penawaran harga terbaru?\n\n_Harmoni_`
-    window.open(`https://api.whatsapp.com/send?phone=${k}&text=${encodeURIComponent(teks)}`, '_blank')
+    // Nomor hanya untuk Owner; staf lain: WhatsApp terbuka tanpa nomor (diteruskan lewat WA toko)
+    const no = noWa(c.kontak)
+    window.open(no.length >= 10 ? `https://api.whatsapp.com/send?phone=${no}&text=${encodeURIComponent(teks)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(teks)}`, '_blank')
     catat(k, 'Dihubungi')
   }
   window.catat = async (k, hasilAwal) => {

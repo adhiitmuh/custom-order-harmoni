@@ -157,6 +157,7 @@
   const escH = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, getProfile, ordersQuery, divisiSaya } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { DIVISI_PENJAHIT, statusUpahPenjahit, badgeUpahPenjahit } from './js/penjahit.js?v=20261208a'
   import { collection, getDocs, query, orderBy, doc, getDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { banksPemilikDivisi } from './js/pembayaran.js?v=20261116a'
@@ -381,7 +382,7 @@
     // Top customers
     const custMap = new Map()
     for (const o of orders) {
-      const k = o.customerContact || o.customerName
+      const k = kunciPelanggan(o)
       if (!custMap.has(k)) custMap.set(k, { name:o.customerName, total:0, count:0 })
       custMap.get(k).total += o.totalPrice||0
       custMap.get(k).count++

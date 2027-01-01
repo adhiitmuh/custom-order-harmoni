@@ -130,6 +130,10 @@ export default {
     // PIN Kepala Cabang dicek di server (hash di pin_kepala, tidak bisa dibaca dari aplikasi)
     if (request.method === 'POST' && url.pathname === '/cek-pin') return handleCekPin(request, env)
     if (request.method === 'POST' && url.pathname === '/set-pin') return handleSetPin(request, env)
+    // Nomor pelanggan hanya Owner: admin mengetik nomor → pelangganId (nomor tidak kembali ke aplikasi)
+    if (request.method === 'POST' && url.pathname === '/pelanggan/kunci') return handlePelangganKunci(request, env)
+    if (request.method === 'POST' && url.pathname === '/pelanggan/ubah') return handlePelangganUbah(request, env)
+    if (request.method === 'POST' && url.pathname === '/pelanggan/migrasi') return handlePelangganMigrasi(request, env)
     // Link chat per divisi/lokasi (dipasang di Pesan Sambutan WA toko): customer memulai konsultasi sendiri
     if (request.method === 'GET' && url.pathname === '/mulai-chat') return handleMulaiChatInfo(url, env)
     if (request.method === 'POST' && url.pathname === '/mulai-chat') return handleMulaiChat(request, env)
@@ -295,12 +299,15 @@ async function handleCreateOrder(request, env, token) {
   const today     = new Date(Date.now() + 8 * 3600e3).toISOString().split('T')[0]   // tanggal WITA
 
   const orderNumber = await generateOrderNumber(projectId, token, division)
+  const kontakN = normKontak(kontak)
+  const pel = kontakN ? await pelangganDariKontak(projectId, token, kontakN, customerName.trim()) : null
 
   await firestoreSet(projectId, token, `orders/${orderId}`, {
     orderNumber:          { stringValue: orderNumber },
     division:             { stringValue: division },
     customerName:         { stringValue: customerName.trim() },
-    customerContact:      { stringValue: kontak.trim() },
+    ...(pel ? { pelangganId: { stringValue: pel.id } } : {}),
+    kontakSamar:          { stringValue: samarKontak(kontakN) },
     orderDate:            { stringValue: today },
     dueDate:              { stringValue: dueDate },
     status:               { stringValue: 'pending' },
@@ -1021,13 +1028,16 @@ async function handleCreateOrderFromChat(request, env) {
   const orderNumber = await generateOrderNumber(projectId, token, division)
   const orderId     = crypto.randomUUID()
   const chatToken   = generateChatToken()
+  const kontakN = normKontak(customerContact)
+  const pel = kontakN ? await pelangganDariKontak(projectId, token, kontakN, customerName) : null
 
-  // Buat order
+  // Buat order (nomor asli hanya di kontak_pelanggan — Owner)
   await firestoreSet(projectId, token, `orders/${orderId}`, {
     orderNumber:         { stringValue: orderNumber },
     division:            { stringValue: division },
     customerName:        { stringValue: customerName },
-    customerContact:     { stringValue: customerContact },
+    ...(pel ? { pelangganId: { stringValue: pel.id } } : {}),
+    kontakSamar:         { stringValue: samarKontak(kontakN) },
     orderDate:           { stringValue: today },
     dueDate:             { stringValue: dueDate },
     originalDueDate:     { stringValue: dueDate },
@@ -1529,6 +1539,122 @@ async function handleSetPin(request, env) {
     method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: {} }) }).catch(() => {})
   return json({ ok: true })
 }
+// ── Nomor pelanggan hanya Owner ──
+// Nomor asli di `kontak_pelanggan/{pelangganId}` (rules: baca Owner saja, tulis hanya Worker).
+// Order menyimpan `pelangganId` (acak, tidak bisa ditebak) + `kontakSamar` (0812••••890).
+// Indeks nomor → pelangganId di `pelanggan_idx/{sha256(nomor)}` (tanpa rules = tertutup untuk aplikasi).
+function normKontak(raw) {
+  const s = String(raw || '').trim()
+  if (s.includes('@')) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s.toLowerCase() : ''
+  let d = s.replace(/\D/g, '')
+  if (d.startsWith('0')) d = '62' + d.slice(1)
+  else if (d.startsWith('8')) d = '62' + d
+  return d.length >= 10 && d.length <= 15 ? d : ''
+}
+function samarKontak(k) {
+  if (!k) return ''
+  if (k.includes('@')) { const [a, b] = k.split('@'); return a.slice(0, 2) + '•••@' + b }
+  const lokal = k.startsWith('62') ? '0' + k.slice(2) : k
+  return lokal.slice(0, 4) + '••••' + lokal.slice(-3)
+}
+async function pelangganDariKontak(pid, token, kontak, nama = '') {
+  const idx = `pelanggan_idx/${await sha256Hex('pelanggan:' + kontak)}`
+  const ada = await firestoreGet(pid, token, idx).catch(() => null)
+  if (ada?.fields?.pelangganId?.stringValue) return { id: ada.fields.pelangganId.stringValue, baru: false }
+  const id = 'p' + crypto.randomUUID().replace(/-/g, '').slice(0, 19)
+  const now = new Date()
+  // Precondition "belum ada": dua order bersamaan untuk nomor yang sama tetap mendapat satu pelangganId
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:commit`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes: [
+      { update: { name: waDocName(pid, idx), fields: fsFields({ pelangganId: id, at: now }) }, currentDocument: { exists: false } },
+      { update: { name: waDocName(pid, `kontak_pelanggan/${id}`), fields: fsFields({ kontak, nama: String(nama || '').slice(0, 120), samar: samarKontak(kontak), at: now }) } },
+    ] }),
+  })
+  if (r.ok) return { id, baru: true }
+  const lagi = await firestoreGet(pid, token, idx).catch(() => null)
+  if (lagi?.fields?.pelangganId?.stringValue) return { id: lagi.fields.pelangganId.stringValue, baru: false }
+  throw new Error('Gagal menyimpan nomor pelanggan')
+}
+// Admin mengetik nomor (order baru) → pelangganId (nomor asli tidak kembali ke aplikasi).
+// buat:false = hanya cek customer lama (saat mengetik); buat:true = saat order disimpan.
+async function handlePelangganKunci(request, env) {
+  const staff = await staffDariRequest(request, env)
+  if (!staff || !['owner', 'manager', 'cs'].includes(staff.role)) return json({ error: 'Sesi login habis — muat ulang halaman' }, 401)
+  const body = await request.json().catch(() => null)
+  const kontak = normKontak(body?.kontak)
+  if (!kontak) return json({ error: 'Nomor WA tidak valid — cek lagi (minimal 10 angka, atau email)' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  if (body?.buat !== true) {
+    const ada = await firestoreGet(pid, token, `pelanggan_idx/${await sha256Hex('pelanggan:' + kontak)}`).catch(() => null)
+    return json({ ok: true, pelangganId: ada?.fields?.pelangganId?.stringValue || null, samar: samarKontak(kontak) })
+  }
+  const { id } = await pelangganDariKontak(pid, token, kontak, body?.nama)
+  return json({ ok: true, pelangganId: id, samar: samarKontak(kontak) })
+}
+// Owner mengganti nomor di satu order
+async function handlePelangganUbah(request, env) {
+  const staff = await staffDariRequest(request, env)
+  if (!staff || staff.role !== 'owner') return json({ error: 'Khusus Owner' }, 403)
+  const body = await request.json().catch(() => null)
+  const orderId = String(body?.orderId || '')
+  if (!/^[\w-]{1,128}$/.test(orderId)) return json({ error: 'Order tidak valid' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const kontak = normKontak(body?.kontak)
+  if (String(body?.kontak || '').trim() && !kontak) return json({ error: 'Nomor WA tidak valid' }, 400)
+  const p = kontak ? await pelangganDariKontak(pid, token, kontak, body?.nama) : null
+  await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/orders/${orderId}?updateMask.fieldPaths=pelangganId&updateMask.fieldPaths=kontakSamar&updateMask.fieldPaths=customerContact&currentDocument.exists=true`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: fsFields(p ? { pelangganId: p.id, kontakSamar: samarKontak(kontak) } : { pelangganId: null, kontakSamar: '' }) }),
+  }).then(async r => { if (!r.ok) throw new Error((await r.text()).slice(0, 200)) })
+  return json({ ok: true, pelangganId: p?.id || null, samar: samarKontak(kontak) })
+}
+// Sekali jalan (tombol Owner di Pengaturan): pindahkan orders.customerContact → kontak_pelanggan,
+// dan catatan Order Ulang `customer_followup/{nomor}` → `customer_followup/{pelangganId}`
+async function handlePelangganMigrasi(request, env) {
+  const staff = await staffDariRequest(request, env)
+  if (!staff || staff.role !== 'owner') return json({ error: 'Khusus Owner' }, 403)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const [orders, fu] = await Promise.all([firestoreListAll(pid, token, 'orders'), firestoreListAll(pid, token, 'customer_followup')])
+  const cache = new Map(), writes = []
+  const idUntuk = async (kontak, nama) => {
+    if (!cache.has(kontak)) cache.set(kontak, (await pelangganDariKontak(pid, token, kontak, nama)).id)
+    return cache.get(kontak)
+  }
+  // Dikerjakan per potongan (batas subrequest Worker); aplikasi memanggil ulang sampai selesai
+  let pindah = 0, kosong = 0, tidakValid = 0, selesai = true
+  for (const [id, o] of Object.entries(orders)) {
+    if (!('customerContact' in o)) continue
+    if (cache.size >= 120 || writes.length >= 1200) { selesai = false; break }
+    const kontak = normKontak(o.customerContact)
+    if (!kontak) { String(o.customerContact || '').trim() ? tidakValid++ : kosong++ }
+    const pel = kontak ? await idUntuk(kontak, o.customerName) : null
+    // Nomor tidak valid tetap disimpan utuh untuk Owner (catatan), tidak dibuang
+    const sisa = !kontak && String(o.customerContact || '').trim() ? { kontakTidakValid: String(o.customerContact).trim() } : {}
+    if (Object.keys(sisa).length) writes.push({ update: { name: waDocName(pid, `kontak_order_lama/${id}`), fields: fsFields({ ...sisa, nama: o.customerName || '', at: new Date() }) } })
+    writes.push({
+      update: { name: waDocName(pid, `orders/${id}`), fields: fsFields(pel ? { pelangganId: pel, kontakSamar: samarKontak(kontak) } : { kontakSamar: '' }) },
+      updateMask: { fieldPaths: pel ? ['pelangganId', 'kontakSamar', 'customerContact'] : ['kontakSamar', 'customerContact'] },
+      currentDocument: { exists: true },
+    })
+    if (pel) pindah++
+  }
+  let fuPindah = 0
+  if (selesai) for (const [k, d] of Object.entries(fu)) {
+    if (!/^\d+$/.test(k)) continue
+    const kontak = normKontak(k)
+    if (!kontak) continue
+    if (cache.size >= 240) { selesai = false; break }
+    const pel = await idUntuk(kontak, '')
+    const isi = Object.fromEntries(Object.entries(d).map(([f, v]) => [f, v?.__type === 'timestamp' ? new Date(v.value) : v]))
+    writes.push({ update: { name: waDocName(pid, `customer_followup/${pel}`), fields: fsFields(isi) } })
+    writes.push({ delete: waDocName(pid, `customer_followup/${k}`) })
+    fuPindah++
+  }
+  await firestoreCommit(pid, token, writes)
+  return json({ ok: true, selesai, orderDipindah: pindah, orderTanpaNomor: kosong, nomorTidakValid: tidakValid, pelanggan: cache.size, followUpDipindah: fuPindah })
+}
+
 // Data pesanan untuk supplier: hanya item yang ditugaskan, tanpa harga/modal/kontak/nama customer
 async function handleSupplierOrder(url, env) {
   const tk = String(url.searchParams.get('token') || '')

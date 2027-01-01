@@ -62,6 +62,7 @@
   const escH = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { collection, getDocs, orderBy, query } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, STATUS_LABEL, STATUS_CLASS, fmtCurrency, fmtDate, paymentStatus } from './js/utils.js'
 
@@ -82,9 +83,11 @@
     dataAuthReady.then(() =>
     getDocs(query(collection(db,'orders'), orderBy('createdAt','desc')))).then(snap => {
       const orders = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      return isiKontakOwner(profile, orders)
+    }).then(orders => {
       const map = new Map()
       for (const o of orders) {
-        const key = o.customerContact || o.customerName
+        const key = kunciPelanggan(o)
         if (!map.has(key)) {
           map.set(key, { name: o.customerName, contact: o.customerContact, orders: [], totalSpent: 0, totalPaid: 0, lastOrder: null })
         }

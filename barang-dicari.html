@@ -64,6 +64,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102a'
   import { DIVISIONS } from './js/utils.js'
   import { collection, query, where, getDocs, getDoc, doc, setDoc, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
 
@@ -153,7 +154,7 @@
         getDocs(query(collection(db, 'orders'), where('createdAt', '>=', Timestamp.fromMillis(a - 31 * 864e5)))).catch(() => ({ docs: [] }))])
       // kontak → waktu order (untuk "jadi order" dari chat WA)
       const orderKontak = {}
-      ord.docs.forEach(d => { const o = d.data(); if (o.status === 'draft') return; const k = digit(o.customerContact); if (k.length < 8) return; (orderKontak[k] = orderKontak[k] || []).push(ms(o.createdAt)) })
+      ;(await isiKontakOwner({ role: 'owner' }, ord.docs.map(d => d.data()))).forEach(o => { if (o.status === 'draft') return; const k = digit(o.customerContact); if (k.length < 8) return; (orderKontak[k] = orderKontak[k] || []).push(ms(o.createdAt)) })
       data = { ym, ini, lalu, orderKontak }
       render()
     } catch (e) { document.getElementById('isi').innerHTML = `<div class="kotak merah">Gagal memuat: ${esc(e.message)}</div>` }
