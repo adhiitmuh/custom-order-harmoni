@@ -30,6 +30,20 @@
 
     <div id="alertMsg" style="display:none;margin-bottom:16px"></div>
 
+    <!-- Identitas usaha di nota -->
+    <div class="card" style="margin-bottom:20px">
+      <h2 style="font-size:15px;font-weight:700;margin-bottom:4px">🏢 Identitas usaha di invoice &amp; kwitansi</h2>
+      <p style="font-size:12px;color:rgba(3,69,67,.6);margin-bottom:10px">Tampil di bawah invoice, kwitansi &amp; pesan WA invoice — bukti merek Harmoni dikelola badan usaha resmi (untuk pelanggan instansi &amp; verifikasi Meta).</p>
+      <div class="grid-2" style="gap:12px">
+        <div class="form-group" style="margin-bottom:0"><label>Nama merek</label><input type="text" id="idMerek"></div>
+        <div class="form-group" style="margin-bottom:0"><label>Nama badan usaha (sesuai NIB)</label><input type="text" id="idBadan"></div>
+        <div class="form-group" style="margin-bottom:0"><label>Alamat usaha</label><input type="text" id="idAlamat" placeholder="Jl. …, Makassar"></div>
+        <div class="form-group" style="margin-bottom:0"><label>Telepon / WA usaha</label><input type="text" id="idTelepon" inputmode="tel" placeholder="08…"></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" id="btnSimpanIdentitas" style="margin-top:10px">Simpan</button>
+      <span id="hasilIdentitas" style="font-size:12px;margin-left:8px"></span>
+    </div>
+
     <!-- Nomor pelanggan hanya Owner -->
     <div class="card" style="margin-bottom:20px;border-left:3px solid #b91c1c">
       <h2 style="font-size:15px;font-weight:700;margin-bottom:4px">🔒 Kunci nomor WA pelanggan</h2>
@@ -283,6 +297,7 @@
   import { compressImage } from './js/image.js'
   import { requireAuth } from './js/auth.js'
   import { migrasiKontak } from './js/kontak.js?v=20270102a'
+  import { muatIdentitas } from './js/identitas.js?v=20270102a'
   import { doc, getDoc, setDoc, getDocs, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISIONS, DIVISION_META } from './js/utils.js'
   import { banksCustomer, qrisCustomer, banksPemilikDivisi } from './js/pembayaran.js?v=20261116a'
@@ -444,6 +459,23 @@
           <p style="color:rgba(3,69,67,.5);margin-top:8px">Halaman ini hanya untuk Owner</p>
         </div>`
       return
+    }
+    muatIdentitas().then(i => {
+      document.getElementById('idMerek').value = i.namaMerek || ''
+      document.getElementById('idBadan').value = i.namaBadan || ''
+      document.getElementById('idAlamat').value = i.alamat || ''
+      document.getElementById('idTelepon').value = i.telepon || ''
+    })
+    document.getElementById('btnSimpanIdentitas').onclick = async function () {
+      const v = id => document.getElementById(id).value.trim()
+      const el = document.getElementById('hasilIdentitas')
+      if (!v('idMerek') || !v('idBadan')) { el.textContent = '⚠️ Nama merek & badan usaha wajib diisi'; return }
+      this.disabled = true
+      try {
+        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), diubahAt: Timestamp.now() })
+        el.textContent = '✓ Tersimpan'
+      } catch (e) { el.textContent = '❌ ' + e.message }
+      this.disabled = false
     }
     document.getElementById('btnMigrasiKontak').onclick = async function () {
       const el = document.getElementById('hasilMigrasiKontak')
