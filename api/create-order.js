@@ -131,9 +131,12 @@ export default {
     if (request.method === 'POST' && url.pathname === '/cek-pin') return handleCekPin(request, env)
     if (request.method === 'POST' && url.pathname === '/set-pin') return handleSetPin(request, env)
     // Nomor pelanggan hanya Owner: admin mengetik nomor → pelangganId (nomor tidak kembali ke aplikasi)
-    if (request.method === 'POST' && url.pathname === '/pelanggan/kunci') return handlePelangganKunci(request, env)
-    if (request.method === 'POST' && url.pathname === '/pelanggan/ubah') return handlePelangganUbah(request, env)
-    if (request.method === 'POST' && url.pathname === '/pelanggan/migrasi') return handlePelangganMigrasi(request, env)
+    if (request.method === 'POST' && url.pathname.startsWith('/pelanggan/')) {
+      const h = { '/pelanggan/kunci': handlePelangganKunci, '/pelanggan/ubah': handlePelangganUbah, '/pelanggan/migrasi': handlePelangganMigrasi }[url.pathname]
+      if (!h) return json({ error: 'Not found' }, 404)
+      try { return await h(request, env) }
+      catch (e) { console.error('[pelanggan]', e); return json({ error: String(e?.message || e).slice(0, 300) }, 500) }
+    }
     // Link chat per divisi/lokasi (dipasang di Pesan Sambutan WA toko): customer memulai konsultasi sendiri
     if (request.method === 'GET' && url.pathname === '/mulai-chat') return handleMulaiChatInfo(url, env)
     if (request.method === 'POST' && url.pathname === '/mulai-chat') return handleMulaiChat(request, env)
@@ -1615,17 +1618,22 @@ async function handlePelangganMigrasi(request, env) {
   const staff = await staffDariRequest(request, env)
   if (!staff || staff.role !== 'owner') return json({ error: 'Khusus Owner' }, 403)
   const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
-  const [orders, fu] = await Promise.all([firestoreListAll(pid, token, 'orders'), firestoreListAll(pid, token, 'customer_followup')])
+  const [orders, fu, idx] = await Promise.all([firestoreListAll(pid, token, 'orders'), firestoreListAll(pid, token, 'customer_followup'), firestoreListAll(pid, token, 'pelanggan_idx')])
   const cache = new Map(), writes = []
+  let baru = 0
+  // Nomor yang sudah punya pelangganId dibaca dari indeks (tanpa request tambahan); nomor baru dibuat satu per satu
   const idUntuk = async (kontak, nama) => {
-    if (!cache.has(kontak)) cache.set(kontak, (await pelangganDariKontak(pid, token, kontak, nama)).id)
+    if (cache.has(kontak)) return cache.get(kontak)
+    const ada = idx[await sha256Hex('pelanggan:' + kontak)]?.pelangganId
+    if (!ada) baru++
+    cache.set(kontak, ada || (await pelangganDariKontak(pid, token, kontak, nama)).id)
     return cache.get(kontak)
   }
   // Dikerjakan per potongan (batas subrequest Worker); aplikasi memanggil ulang sampai selesai
   let pindah = 0, kosong = 0, tidakValid = 0, selesai = true
   for (const [id, o] of Object.entries(orders)) {
     if (!('customerContact' in o)) continue
-    if (cache.size >= 120 || writes.length >= 1200) { selesai = false; break }
+    if (baru >= 20 || writes.length >= 400) { selesai = false; break }
     const kontak = normKontak(o.customerContact)
     if (!kontak) { String(o.customerContact || '').trim() ? tidakValid++ : kosong++ }
     const pel = kontak ? await idUntuk(kontak, o.customerName) : null
@@ -1644,7 +1652,7 @@ async function handlePelangganMigrasi(request, env) {
     if (!/^\d+$/.test(k)) continue
     const kontak = normKontak(k)
     if (!kontak) continue
-    if (cache.size >= 240) { selesai = false; break }
+    if (baru >= 20) { selesai = false; break }
     const pel = await idUntuk(kontak, '')
     const isi = Object.fromEntries(Object.entries(d).map(([f, v]) => [f, v?.__type === 'timestamp' ? new Date(v.value) : v]))
     writes.push({ update: { name: waDocName(pid, `customer_followup/${pel}`), fields: fsFields(isi) } })

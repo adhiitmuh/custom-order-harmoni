@@ -482,7 +482,7 @@
       this.disabled = true
       const total = { orderDipindah: 0, orderTanpaNomor: 0, nomorTidakValid: 0, followUpDipindah: 0 }
       try {
-        for (let putaran = 1; putaran <= 60; putaran++) {
+        for (let putaran = 1; putaran <= 400; putaran++) {
           el.textContent = `⏳ Memindahkan… (bagian ${putaran})`
           const r = await migrasiKontak()
           Object.keys(total).forEach(k => { total[k] += r[k] || 0 })
