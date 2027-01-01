@@ -59,7 +59,7 @@
   <div class="form-group"><label>Tanggal</label><input type="date" id="mtTgl"></div>
   <div class="form-group"><label>Jumlah</label><input type="text" inputmode="numeric" id="mtJumlah" oninput="this.value=(parseInt(this.value.replace(/\D/g,''))||0).toLocaleString('id-ID')"></div>
   <div class="form-group"><label>Catatan</label><input type="text" id="mtCatatan" placeholder="cth: transfer BCA ke BRI Annisa"></div>
-  <div class="form-group"><label>Bukti transfer (opsional)</label><input type="file" id="mtBukti" accept="image/*"></div>
+  <div class="form-group"><label>Bukti transfer <span style="color:#ef4444">*</span></label><input type="file" id="mtBukti" accept="image/*"></div>
   <div style="display:flex;gap:8px"><button class="btn btn-ghost" style="flex:1" onclick="tutupModal('mTransfer')">Batal</button><button class="btn btn-primary" style="flex:1" id="mtSimpan" onclick="simpanTransfer()">Simpan</button></div>
 </div></div>
 
@@ -178,6 +178,8 @@
         <div class="kp-angka">
           <div><span>Wajib bulan ini</span><b>${rp(x.wajib)}</b></div>
           <div><span>Ditransfer bulan ini</span><b style="color:#059669">${rp(x.sudah)}</b></div>
+          <div><span>Total kewajiban s.d. bulan ini</span><b>${rp(x.wajibTotal)}</b></div>
+          <div><span>Total sudah ditransfer</span><b style="color:#059669">${rp(x.sudahTotal)}</b></div>
           <div><span>Total sisa s.d. bulan ini</span><b style="color:${sisa > 0 ? '#b91c1c' : '#059669'}">${rp(sisa)}</b></div>
           <div><span>Pembayaran</span><b>${x.n}</b>${x.belumModal ? `<div style="font-size:10px;color:#b45309">⚠ ${x.belumModal} modal belum diisi</div>` : ''}</div>
         </div>
@@ -185,7 +187,7 @@
           return `<div style="font-size:12px;background:#f0f9ff;color:#0369a1;border-radius:8px;padding:6px 10px;margin-bottom:6px">↔ ${esc(x.ke)} juga punya kewajiban ${rp(balik.saldo)} ke ${esc(x.dari)}. Setelah saling potong: <b>${bersih >= 0 ? esc(x.dari) + ' → ' + esc(x.ke) + ' ' + rp(bersih) : esc(x.ke) + ' → ' + esc(x.dari) + ' ' + rp(-bersih)}</b></div>` })()}
         ${x.tunggakan.length ? `<div style="font-size:12px;margin-bottom:6px">${lama.length ? `<b style="color:#b91c1c">⚠ Menunggak ${Math.max(...lama.map(t => t.umur))} bulan</b> · ` : ''}Belum lunas: ${x.tunggakan.map(t => `<span style="display:inline-block;border-radius:999px;padding:1px 8px;margin:2px;background:${t.umur >= 3 ? '#fee2e2' : t.umur >= 1 ? '#fef3c7' : 'rgba(3,69,67,.06)'}">${esc(namaBln(t.m))} ${rp(t.sisa)}</span>`).join('')}</div>` : ''}
         ${rekKe.length ? `<div style="font-size:12px;color:rgba(3,69,67,.6)">Transfer ke: ${rekKe.map(b => `🏦 ${esc(b.bankName)} <b>${esc(b.accountNumber)}</b>`).join(' · ')}</div>` : ''}
-        ${tf.length ? `<div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:6px">${tf.map(t => `✓ ${esc(t.tgl)} ${rp(t.jumlah)}${t.catatan ? ' · ' + esc(t.catatan) : ''}${t.bukti ? ` · <a href="${esc(t.bukti)}" target="_blank" rel="noopener" style="color:var(--green)">bukti</a>` : ''}`).join('<br>')}</div>` : ''}
+        ${tf.length ? `<div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:6px">${tf.map(t => `✓ ${esc(t.tgl)} ${rp(t.jumlah)}${t.catatan ? ' · ' + esc(t.catatan) : ''}${t.bukti ? ` · <a href="${esc(t.bukti)}" target="_blank" rel="noopener" style="color:var(--green)">📎 bukti</a>` : ' · <b style="color:#b45309">⚠ tanpa bukti</b>'}`).join('<br>')}</div>` : ''}
         <button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="bukaTransfer(${i})">💸 Catat transfer</button>
         <button class="btn btn-sm" style="margin-top:10px;background:#25D366;color:#fff;border:none" onclick="waRincian(${i})">📲 Kirim rincian</button>
       </div>`
@@ -220,6 +222,7 @@
   window.simpanTransfer = async () => {
     const jumlah = parseInt(document.getElementById('mtJumlah').value.replace(/\D/g, '')) || 0
     if (!jumlah) { alert('Isi jumlah transfer'); return }
+    if (!document.getElementById('mtBukti').files[0]) { alert('Foto bukti transfer wajib dilampirkan'); return }
     const btn = document.getElementById('mtSimpan'); btn.disabled = true; btn.textContent = 'Menyimpan…'
     try {
       let bukti = ''
