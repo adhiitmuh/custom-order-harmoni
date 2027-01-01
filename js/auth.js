@@ -445,6 +445,10 @@ export function renderSidebar(profile) {
       <a href="kas-cabang.html" class="sidebar-link ${page==='kas-cabang.html'?'active':''}">
         <span class="icon">🧾</span>Kas Cabang
       </a>` : ''}
+      ${isDivisi ? `
+      <a href="hak-saya.html" class="sidebar-link ${page==='hak-saya.html'?'active':''}">
+        <span class="icon">💰</span>Hak Saya
+      </a>` : ''}
       ${['owner', 'manager', 'cs'].includes(profile.role) ? `
       <a href="laporan-harian.html" class="sidebar-link ${page==='laporan-harian.html'?'active':''}">
         <span class="icon">🧾</span>Laporan Harian

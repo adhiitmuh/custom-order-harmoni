@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <link rel="preconnect" href="https://www.gstatic.com">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#034543">
+  <title>Hak Saya — Harmoni</title>
+  <link rel="stylesheet" href="css/style.css?v=20261108a">
+  <style>
+    .kp-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:14px; }
+    .kp-bar input { width:auto; font-size:13px; }
+    table.kp { width:100%; border-collapse:collapse; font-size:12.5px; }
+    table.kp th { text-align:left; font-size:10px; letter-spacing:.05em; text-transform:uppercase; color:rgba(3,69,67,.5); padding:8px; border-bottom:1px solid rgba(3,69,67,.1); white-space:nowrap; }
+    table.kp td { padding:8px; border-bottom:1px solid rgba(3,69,67,.06); vertical-align:top; }
+    table.kp td.r, table.kp th.r { text-align:right; white-space:nowrap; }
+    .kp-wrap { overflow-x:auto; }
+    .kp-pair { border:1px solid rgba(3,69,67,.1); border-radius:14px; padding:14px 16px; margin-bottom:12px; background:#fff; }
+    .kp-pair h3 { font-size:15px; font-weight:800; margin:0; }
+    .kp-angka { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px; margin:10px 0; }
+    .kp-angka div { background:rgba(3,69,67,.04); border-radius:10px; padding:8px 10px; }
+    .kp-angka span { display:block; font-size:10px; font-weight:700; color:rgba(3,69,67,.5); text-transform:uppercase; letter-spacing:.04em; }
+    .kp-angka b { font-size:16px; }
+    .tf { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; padding:10px 0; border-bottom:1px solid rgba(3,69,67,.07); font-size:13px; }
+  </style>
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Custom Order">
+</head>
+<body>
+<div class="layout">
+  <nav id="sidebar"></nav>
+  <main class="main">
+    <div style="margin-bottom:16px">
+      <p style="font-size:11px;color:var(--green);opacity:.4;letter-spacing:.06em;margin-bottom:4px">KEUANGAN</p>
+      <h1 style="font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--black)">💰 Hak Saya</h1>
+      <p style="font-size:12px;color:rgba(3,69,67,.45);margin-top:3px">Uang order divisi Anda yang diterima pihak lain (pusat/cabang) dan wajib diteruskan ke Anda, beserta transfer yang sudah dikirim. Cek bukti transfer lalu tekan <b>✓ Sudah saya terima</b> bila uangnya sudah masuk.</p>
+    </div>
+    <div class="kp-bar"><input type="month" id="bulan"></div>
+    <div id="ringkas"><div class="loading">Memuat…</div></div>
+    <div class="card" style="margin-top:14px">
+      <h3 style="font-size:14px;font-weight:700;margin-bottom:6px">Transfer ke Anda</h3>
+      <div id="transfer"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h3 style="font-size:14px;font-weight:700;margin-bottom:6px">Rincian bulan ini</h3>
+      <p style="font-size:11px;color:rgba(3,69,67,.5);margin-bottom:8px">Hak = jumlah dibayar × (harga modal ÷ total order); order milik pemilik divisi = seluruh pembayaran. ⚠ = harga modal belum diisi (belum dihitung).</p>
+      <div class="kp-wrap" id="rincian"></div>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { auth } from './js/config.js'
+  import { requireAuth, dataAuthReady } from './js/auth.js'
+  import { DIVISION_META } from './js/utils.js'
+
+  const WORKER_URL = 'https://harmoni-order-api.adhiitmuh.workers.dev'
+  const rp = n => (n < 0 ? '−Rp' : 'Rp') + Math.abs(Math.round(Number(n) || 0)).toLocaleString('id-ID')
+  const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const namaBln = m => new Date(m + '-01T00:00:00').toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })
+  const tglID = t => t ? new Date(t + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+
+  async function panggil(path, opsi = {}) {
+    const idToken = await auth.currentUser?.getIdToken()
+    const res = await fetch(WORKER_URL + path, { ...opsi, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` } })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok || j.error) throw new Error(j.error || 'Gagal memuat')
+    return j
+  }
+
+  requireAuth(async p => {
+    if (p.role !== 'divisi') { location.href = 'dashboard.html'; return }
+    await dataAuthReady
+    const now = new Date()
+    const el = document.getElementById('bulan')
+    el.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    el.addEventListener('change', muat)
+    muat()
+  })
+
+  let data = null
+  async function muat() {
+    document.getElementById('ringkas').innerHTML = '<div class="loading">Memuat…</div>'
+    document.getElementById('transfer').innerHTML = ''; document.getElementById('rincian').innerHTML = ''
+    try { data = await panggil('/hak-saya?bulan=' + encodeURIComponent(document.getElementById('bulan').value)) }
+    catch (e) { document.getElementById('ringkas').innerHTML = `<div class="card" style="color:#b91c1c;font-size:13px">⚠️ ${esc(e.message)}</div>`; return }
+    render()
+  }
+
+  function render() {
+    const { pasangan, transfer, baris } = data
+    document.getElementById('ringkas').innerHTML = pasangan.length ? pasangan.map(x => {
+      const lama = x.tunggakan.filter(t => t.umur >= 3)
+      return `<div class="kp-pair">
+        <h3>${esc(x.dari)} <span style="color:rgba(3,69,67,.4)">→</span> Anda</h3>
+        <div class="kp-angka">
+          <div><span>Hak bulan ini</span><b>${rp(x.wajib)}</b></div>
+          <div><span>Diterima bulan ini</span><b style="color:#059669">${rp(x.sudah)}</b></div>
+          <div><span>Total hak s.d. bulan ini</span><b>${rp(x.wajibTotal)}</b></div>
+          <div><span>Total sudah ditransfer</span><b style="color:#059669">${rp(x.sudahTotal)}</b></div>
+          <div><span>Sisa belum ditransfer</span><b style="color:${x.saldo > 0 ? '#b91c1c' : '#059669'}">${rp(x.saldo)}</b></div>
+        </div>
+        ${x.tunggakan.length ? `<div style="font-size:12px">${lama.length ? `<b style="color:#b91c1c">⚠ Menunggak ${Math.max(...lama.map(t => t.umur))} bulan</b> · ` : ''}Belum dibayar: ${x.tunggakan.map(t => `<span style="display:inline-block;border-radius:999px;padding:1px 8px;margin:2px;background:${t.umur >= 3 ? '#fee2e2' : t.umur >= 1 ? '#fef3c7' : 'rgba(3,69,67,.06)'}">${esc(namaBln(t.m))} ${rp(t.sisa)}</span>`).join('')}</div>` : ''}
+        ${x.belumModal ? `<div style="font-size:11px;color:#b45309;margin-top:4px">⚠ ${x.belumModal} pembayaran bulan ini belum dihitung karena harga modal ordernya belum diisi.</div>` : ''}
+      </div>`
+    }).join('') : '<div class="card" style="font-size:13px;color:rgba(3,69,67,.5)">✓ Tidak ada uang divisi Anda yang tertahan di pihak lain.</div>'
+
+    document.getElementById('transfer').innerHTML = transfer.length ? transfer.map(t => `<div class="tf">
+        <div><b>${rp(t.jumlah)}</b> · ${esc(tglID(t.tgl))} · dari ${esc(t.dari)}${t.catatan ? `<div style="font-size:11px;color:rgba(3,69,67,.55)">${esc(t.catatan)}</div>` : ''}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${t.bukti ? `<a href="${esc(t.bukti)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">📎 Lihat bukti</a>` : '<span style="font-size:11px;color:#b45309">⚠ tanpa bukti</span>'}
+          ${t.diterima ? `<span style="font-size:12px;color:#059669;font-weight:700">✅ Sudah diterima</span>` : `<button class="btn btn-primary btn-sm" data-terima="${esc(t.id)}">✓ Sudah saya terima</button>`}
+        </div></div>`).join('') : '<p style="font-size:12px;color:rgba(3,69,67,.5)">Belum ada transfer tercatat.</p>'
+    document.querySelectorAll('[data-terima]').forEach(b => b.onclick = () => terima(b, b.dataset.terima))
+
+    document.getElementById('rincian').innerHTML = baris.length ? `<table class="kp"><thead><tr><th>Tgl</th><th>Order</th><th>Divisi</th><th>Diterima oleh</th><th class="r">Dibayar</th><th class="r">Hak Anda</th></tr></thead><tbody>
+      ${baris.sort((a, b) => String(a.tgl).localeCompare(String(b.tgl))).map(b => `<tr><td>${esc(tglID(b.tgl))}</td>
+        <td><a href="order.html?id=${encodeURIComponent(b.orderId)}" style="color:var(--green);font-weight:700;text-decoration:none">${esc(b.orderNumber || '—')}</a></td>
+        <td>${esc(DIVISION_META[b.division] ? DIVISION_META[b.division].icon + ' ' + DIVISION_META[b.division].label : b.division)}</td>
+        <td style="font-size:12px">${esc(b.dari)}<div style="font-size:11px;color:rgba(3,69,67,.5)">${esc(b.lewat)}</div></td>
+        <td class="r">${rp(b.dibayar)}</td><td class="r">${b.modalKosong ? '<span style="color:#b45309">⚠ modal belum diisi</span>' : rp(b.hak)}</td></tr>`).join('')}
+      </tbody></table>` : '<p style="font-size:12px;color:rgba(3,69,67,.5)">Tidak ada pembayaran bulan ini yang diterima pihak lain.</p>'
+  }
+
+  async function terima(btn, id) {
+    const t = data.transfer.find(x => x.id === id)
+    if (!t || !confirm(`Konfirmasi: transfer ${rp(t.jumlah)} dari ${t.dari} (${tglID(t.tgl)}) sudah masuk ke rekening Anda?`)) return
+    btn.disabled = true; btn.textContent = 'Menyimpan…'
+    try { await panggil('/hak-saya/terima', { method: 'POST', body: JSON.stringify({ id }) }); t.diterima = { oleh: '' }; render() }
+    catch (e) { alert('Gagal: ' + e.message); btn.disabled = false; btn.textContent = '✓ Sudah saya terima' }
+  }
+</script>
+</body>
+</html>

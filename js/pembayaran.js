@@ -7,58 +7,8 @@ import { doc, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/1
 export const tglLokal = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-// 'cash' → Tunai, 'qris' → QRIS, 'transfer_bca' → Transfer BCA
-export function labelMetode(m) {
-  if (!m) return 'Belum dipilih'
-  const [base, no] = String(m).split('@')
-  const l = base === 'cash' ? 'Tunai' : base === 'qris' ? 'QRIS'
-    : base.startsWith('transfer_') ? 'Transfer ' + base.slice(9).replace(/_/g, ' ').toUpperCase() : base
-  return no ? `${l} · ${no}` : l
-}
-// Nilai pilihan "transfer_bri@1234567890" → metode 'transfer_bri' + nomor rekening tujuan
-export function pisahMetode(v) {
-  const [metode, rekeningNo = ''] = String(v || '').split('@')
-  return { metode, rekeningNo }
-}
-// Label rekening tujuan sebuah pembayaran: "Transfer BRI · 1234567890" (atau per bank untuk data tanpa nomor)
-export const labelRekening = p => labelMetode(p.metode) + (p.rekeningNo ? ' · ' + p.rekeningNo : '')
-export const grupMetode = m0 => { const m = String(m0 || '').split('@')[0]; return m === 'cash' ? 'tunai' : m === 'qris' ? 'qris' : m.startsWith('transfer_') ? 'transfer' : 'lain' }
-
-// ── Aturan rekening & QRIS ─────────────────────────────────────────────
-// Pembayaran customer: rekening/QRIS dipilih per LOKASI (cabang). Pengaturan divisi
-// pada rekening hanya untuk "Rekening Pemilik Divisi" (tujuan bayar modal/kewajiban).
-// Data lama (belum disimpan ulang dgn form baru) tetap memakai filter divisi lamanya.
-const _divs = b => Array.isArray(b?.divisions) ? b.divisions : (b?.division ? [b.division] : [])
-const _locs = x => Array.isArray(x?.lokasiIds) ? x.lokasiIds : []
-const _lama = b => b?.terimaCustomer === undefined && b?.rekeningDivisi === undefined
-export const bankTerimaCustomer = b => b?.terimaCustomer !== false
-export const bankRekeningDivisi = b => b?.rekeningDivisi === true || (_lama(b) && _divs(b).length > 0)
-export function banksCustomer(info, { lokasiId = '', division = '' } = {}) {
-  return (info?.banks || []).filter(b => {
-    if (b.isActive === false || !b.bankName || !bankTerimaCustomer(b)) return false
-    const locs = _locs(b)
-    if (locs.length && lokasiId && !locs.includes(lokasiId)) return false
-    // Khusus order divisi tertentu (HQ dibagi per divisi); data lama memakai pembagian divisi lamanya
-    const d = _lama(b) ? _divs(b) : (Array.isArray(b.divisiCustomer) ? b.divisiCustomer : [])
-    if (d.length && division && !d.includes(division)) return false
-    return true
-  })
-}
-export function qrisCustomer(info, { lokasiId = '', division = '' } = {}) {
-  const list = Array.isArray(info?.qris) ? info.qris
-    : (info?.qrisImageUrl ? [{ imageUrl: info.qrisImageUrl, isActive: info.qrisActive !== false }] : [])
-  return list.filter(q => {
-    if (q.isActive === false) return false
-    if (Array.isArray(q.lokasiIds)) {
-      const d = Array.isArray(q.divisiCustomer) ? q.divisiCustomer : []
-      return (!q.lokasiIds.length || !lokasiId || q.lokasiIds.includes(lokasiId)) && (!d.length || !division || d.includes(division))
-    }
-    return !q.division || !division || q.division === division // data lama
-  })
-}
-// Rekening tujuan pembayaran modal/kewajiban ke pemilik divisi
-export const banksPemilikDivisi = (info, div) =>
-  (info?.banks || []).filter(b => b.isActive !== false && bankRekeningDivisi(b) && _divs(b).includes(div))
+export * from './pembayaran-dasar.js?v=20270102a'
+import { pisahMetode, grupMetode, banksCustomer, qrisCustomer } from './pembayaran-dasar.js?v=20270102a'
 // Kunci QRIS untuk laporan per rekening: "qris@<nama>"
 export const kunciQris = (q, i = 0) => String(q?.nama || `QRIS ${i + 1}`).replace(/@/g, '').trim()
 

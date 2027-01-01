@@ -78,11 +78,12 @@
   import { ref as sRef, uploadBytes, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
   import { compressImage } from './js/image.js'
   import { DIVISION_META, DIVISIONS } from './js/utils.js'
-  import { banksPemilikDivisi, labelRekening, tglLokal } from './js/pembayaran.js?v=20261116a'
+  import { tglLokal } from './js/pembayaran.js?v=20261116a'
+  import { hitungKewajiban, pemilikPerDivisi, normNama } from './js/kewajiban.js?v=20270102a'
 
   const rp = n => (n < 0 ? '−Rp' : 'Rp') + Math.abs(Math.round(Number(n) || 0)).toLocaleString('id-ID')
   const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  const norm = s => String(s || '').replace(/\s*\(owner\)/i, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim()
+  const norm = normNama
   const namaDiv = d => DIVISION_META[d] ? `${DIVISION_META[d].icon} ${DIVISION_META[d].label}` : (d || 'Tanpa divisi')
   let profile, info = {}, lokasi = {}, pemilik = {}, baris = [], transfer = [], pasangan = {}
 
@@ -97,27 +98,9 @@
     info = iS.exists() ? iS.data() : {}
     lS.docs.forEach(d => { lokasi[d.id] = { id: d.id, ...d.data() } })
     const simpanan = pS?.exists?.() ? pS.data() : {}
-    DIVISIONS.forEach(d => { pemilik[d] = String(simpanan[d] || '').replace(/\s*\(owner\)/i, '') || banksPemilikDivisi(info, d)[0]?.accountHolder || 'Adi' })
+    pemilik = pemilikPerDivisi(DIVISIONS, info, simpanan)
     muat()
   })
-
-  // Siapa pemilik uang yang diterima pembayaran ini
-  function penerima(p) {
-    const semuaPemilik = [...new Set(Object.values(pemilik))]
-    const cocokkan = nama => semuaPemilik.find(x => norm(x) === norm(nama)) || nama
-    if (p.rekeningNo && String(p.metode || '').startsWith('transfer')) {
-      const b = (info.banks || []).find(b => String(b.accountNumber || '').replace(/\s+/g, '') === p.rekeningNo)
-      if (b?.accountHolder) return { nama: cocokkan(b.accountHolder), lewat: labelRekening(p) }
-    }
-    if (String(p.metode || '').startsWith('qris')) {
-      const q = (info.qris || []).find(q => q.nama && q.nama === p.rekeningNo)
-      if (q?.atasNama) return { nama: cocokkan(q.atasNama), lewat: labelRekening(p) }
-    }
-    // Tunai / tanpa nomor rekening: milik pemilik lokasi; HQ (tanpa pemilik) → pemilik divisi order itu
-    const l = lokasi[p.lokasiId]
-    if (l?.divisiPemilik) return { nama: pemilik[l.divisiPemilik], lewat: `${labelRekening(p)} · ${l.nama}` }
-    return { nama: pemilik[p.division] || 'Adi', lewat: `${labelRekening(p)} · ${l?.nama || 'HQ'}` }
-  }
 
   // Semua pembayaran s.d. akhir bulan terpilih → saldo berjalan (tunggakan bulan-bulan sebelumnya ikut terbawa)
   let _orders = null
@@ -129,40 +112,10 @@
       getDocs(collection(db, 'setoran_pemilik')).catch(() => ({ docs: [] })),
     ])
     if (!_orders) { _orders = {}; (await getDocs(collection(db, 'orders'))).docs.forEach(d => { _orders[d.id] = d.data() }) }
-    const bayar = pS.docs.map(d => ({ id: d.id, ...d.data() }))
-    const semuaTf = tS.docs.map(d => ({ id: d.id, ...d.data() })).filter(t => (t.tgl || '') <= akhir)
-    transfer = semuaTf.filter(t => (t.tgl || '').startsWith(bln))
-    const semuaBaris = []
-    bayar.forEach(p => {
-      const o = _orders[p.orderId] || {}
-      if (o.status === 'cancelled') return                      // order batal tidak menimbulkan kewajiban
-      const ke = pemilik[o.division || p.division] || 'Adi'     // divisi terbaru (order bisa dipindah divisi)
-      const dari = penerima(p)
-      if (norm(dari.nama) === norm(ke)) return
-      const total = Number(o.totalPrice) || 0, modal = Number(o.hargaModal) || 0
-      // Order milik pemilik divisi: seluruh pembayaran hak pemilik divisi (bukan hanya modal)
-      const rasio = o.milikDivisi === true ? 1 : total > 0 && modal > 0 ? Math.min(1, modal / total) : null
-      semuaBaris.push({ p, dari: dari.nama, lewat: dari.lewat, ke, rasio, modal: rasio == null ? 0 : Math.round((Number(p.jumlah) || 0) * rasio) })
-    })
-    baris = semuaBaris.filter(b => (b.p.tgl || '').startsWith(bln))
-    window._semuaBaris = semuaBaris
-    pasangan = {}
-    const kunci = (a, b) => a + ' → ' + b
-    const P = (d, k) => (pasangan[kunci(d, k)] = pasangan[kunci(d, k)] || { dari: d, ke: k, wajib: 0, belumModal: 0, n: 0, sudah: 0, wajibTotal: 0, sudahTotal: 0, perBulan: {} })
-    semuaBaris.forEach(b => {
-      const x = P(b.dari, b.ke), m = b.p.tgl.slice(0, 7)
-      x.wajibTotal += b.modal; x.perBulan[m] = (x.perBulan[m] || 0) + b.modal
-      if (m === bln) { x.wajib += b.modal; x.n++; if (b.rasio == null) x.belumModal++ }
-    })
-    semuaTf.forEach(t => { const x = P(t.dari, t.ke); x.sudahTotal += Number(t.jumlah) || 0; if ((t.tgl || '').startsWith(bln)) x.sudah += Number(t.jumlah) || 0 })
-    // Umur tunggakan: transfer melunasi bulan paling lama dulu
-    Object.values(pasangan).forEach(x => {
-      let bayarSisa = x.sudahTotal; x.tunggakan = []
-      Object.keys(x.perBulan).sort().forEach(m => { const pakai = Math.min(bayarSisa, x.perBulan[m]); bayarSisa -= pakai; const sisa = x.perBulan[m] - pakai; if (sisa > 0) x.tunggakan.push({ m, sisa }) })
-      const [y, mm] = bln.split('-').map(Number)
-      x.tunggakan.forEach(t => { const [ty, tm] = t.m.split('-').map(Number); t.umur = (y - ty) * 12 + (mm - tm) })
-      x.saldo = x.wajibTotal - x.sudahTotal
-    })
+    const h = hitungKewajiban({ info, lokasi, pemilik, orders: _orders, bln,
+      bayar: pS.docs.map(d => ({ id: d.id, ...d.data() })), setoran: tS.docs.map(d => ({ id: d.id, ...d.data() })) })
+    baris = h.baris; transfer = h.transfer; pasangan = h.pasangan
+    window._semuaBaris = h.semuaBaris
     render()
   }
 
@@ -187,7 +140,7 @@
           return `<div style="font-size:12px;background:#f0f9ff;color:#0369a1;border-radius:8px;padding:6px 10px;margin-bottom:6px">↔ ${esc(x.ke)} juga punya kewajiban ${rp(balik.saldo)} ke ${esc(x.dari)}. Setelah saling potong: <b>${bersih >= 0 ? esc(x.dari) + ' → ' + esc(x.ke) + ' ' + rp(bersih) : esc(x.ke) + ' → ' + esc(x.dari) + ' ' + rp(-bersih)}</b></div>` })()}
         ${x.tunggakan.length ? `<div style="font-size:12px;margin-bottom:6px">${lama.length ? `<b style="color:#b91c1c">⚠ Menunggak ${Math.max(...lama.map(t => t.umur))} bulan</b> · ` : ''}Belum lunas: ${x.tunggakan.map(t => `<span style="display:inline-block;border-radius:999px;padding:1px 8px;margin:2px;background:${t.umur >= 3 ? '#fee2e2' : t.umur >= 1 ? '#fef3c7' : 'rgba(3,69,67,.06)'}">${esc(namaBln(t.m))} ${rp(t.sisa)}</span>`).join('')}</div>` : ''}
         ${rekKe.length ? `<div style="font-size:12px;color:rgba(3,69,67,.6)">Transfer ke: ${rekKe.map(b => `🏦 ${esc(b.bankName)} <b>${esc(b.accountNumber)}</b>`).join(' · ')}</div>` : ''}
-        ${tf.length ? `<div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:6px">${tf.map(t => `✓ ${esc(t.tgl)} ${rp(t.jumlah)}${t.catatan ? ' · ' + esc(t.catatan) : ''}${t.bukti ? ` · <a href="${esc(t.bukti)}" target="_blank" rel="noopener" style="color:var(--green)">📎 bukti</a>` : ' · <b style="color:#b45309">⚠ tanpa bukti</b>'}`).join('<br>')}</div>` : ''}
+        ${tf.length ? `<div style="font-size:11px;color:rgba(3,69,67,.55);margin-top:6px">${tf.map(t => `✓ ${esc(t.tgl)} ${rp(t.jumlah)}${t.catatan ? ' · ' + esc(t.catatan) : ''}${t.bukti ? ` · <a href="${esc(t.bukti)}" target="_blank" rel="noopener" style="color:var(--green)">📎 bukti</a>` : ' · <b style="color:#b45309">⚠ tanpa bukti</b>'}${t.diterima?.at ? ` · <b style="color:#059669">✅ diterima ${esc(t.diterima.oleh || '')}</b>` : ` · <span style="color:${(Date.now() - new Date((t.tgl || '') + 'T00:00:00')) / 864e5 > 3 ? '#b91c1c' : '#b45309'}">⏳ belum dikonfirmasi penerima</span>`}`).join('<br>')}</div>` : ''}
         <button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="bukaTransfer(${i})">💸 Catat transfer</button>
         <button class="btn btn-sm" style="margin-top:10px;background:#25D366;color:#fff;border:none" onclick="waRincian(${i})">📲 Kirim rincian</button>
       </div>`

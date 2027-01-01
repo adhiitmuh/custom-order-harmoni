@@ -13,6 +13,8 @@
 //   { bordir: "628xxx", jersey: "628yyy", ... }
 // Isi via Firebase Console → Firestore → settings → division_contacts
 
+import { hitungKewajiban, pemilikPerDivisi, normNama } from '../js/kewajiban.js'
+
 const VALID_DIVISIONS = [
   'bordir','butik','jersey','jilbab','sablon','konveksi',
   'medali-pin','papan-nama','pin-fiber','sewa-kostum','tailor'
@@ -131,6 +133,11 @@ export default {
     if (request.method === 'POST' && url.pathname === '/cek-pin') return handleCekPin(request, env)
     if (request.method === 'POST' && url.pathname === '/set-pin') return handleSetPin(request, env)
     // Nomor pelanggan hanya Owner: admin mengetik nomor → pelangganId (nomor tidak kembali ke aplikasi)
+    // Pemilik divisi: hak modal dari lokasi/pemilik lain (rumus sama dengan halaman Owner, js/kewajiban.js)
+    if (url.pathname === '/hak-saya' || url.pathname === '/hak-saya/terima') {
+      try { return await (url.pathname === '/hak-saya' ? handleHakSaya(request, env, url) : handleHakSayaTerima(request, env)) }
+      catch (e) { console.error('[hak-saya]', e); return json({ error: String(e?.message || e).slice(0, 300) }, 500) }
+    }
     if (request.method === 'POST' && url.pathname.startsWith('/pelanggan/')) {
       const h = { '/pelanggan/kunci': handlePelangganKunci, '/pelanggan/ubah': handlePelangganUbah, '/pelanggan/migrasi': handlePelangganMigrasi }[url.pathname]
       if (!h) return json({ error: 'Not found' }, 404)
@@ -1661,6 +1668,59 @@ async function handlePelangganMigrasi(request, env) {
   }
   await firestoreCommit(pid, token, writes)
   return json({ ok: true, selesai, orderDipindah: pindah, orderTanpaNomor: kosong, nomorTidakValid: tidakValid, pelanggan: cache.size, followUpDipindah: fuPindah })
+}
+
+// ── Hak Saya (pemilik divisi) ──
+// Nama pemilik divisi yang login = pemilik[divisi] untuk divisi-divisinya (settings/pemilik_divisi)
+async function konteksHak(staff, pid, token) {
+  const [info, simp, lokasiAll] = await Promise.all([
+    firestoreGet(pid, token, 'settings/payment_info').then(d => d?.fields ? parseFields(d.fields) : {}),
+    firestoreGet(pid, token, 'settings/pemilik_divisi').then(d => d?.fields ? parseFields(d.fields) : {}),
+    firestoreListAll(pid, token, 'lokasi'),
+  ])
+  const divisions = [...new Set([...VALID_DIVISIONS, ...Object.keys(simp)])]
+  const pemilik = pemilikPerDivisi(divisions, info, simp)
+  const divSaya = (staff.divisions || []).length ? staff.divisions : (staff.divisi ? [staff.divisi] : [])
+  const namaSaya = new Set(divSaya.map(d => normNama(pemilik[d])).filter(Boolean))
+  const lokasi = Object.fromEntries(Object.entries(lokasiAll).map(([id, l]) => [id, { id, ...l }]))
+  return { info, pemilik, lokasi, divSaya, namaSaya }
+}
+const tsIso = v => v?.__type === 'timestamp' ? v.value : v
+async function handleHakSaya(request, env, url) {
+  const staff = await staffDariRequest(request, env)
+  if (!staff || staff.role !== 'divisi') return json({ error: 'Khusus Pemilik Divisi' }, 403)
+  const bln = String(url.searchParams.get('bulan') || '')
+  if (!/^\d{4}-\d{2}$/.test(bln)) return json({ error: 'Bulan tidak valid' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const k = await konteksHak(staff, pid, token)
+  if (!k.namaSaya.size) return json({ error: 'Nama pemilik untuk divisi Anda belum diatur Owner' }, 404)
+  const [ordersAll, bayarAll, setoranAll] = await Promise.all([firestoreListAll(pid, token, 'orders'), firestoreListAll(pid, token, 'pembayaran'), firestoreListAll(pid, token, 'setoran_pemilik')])
+  const h = hitungKewajiban({ info: k.info, lokasi: k.lokasi, pemilik: k.pemilik, orders: ordersAll, bln,
+    bayar: Object.entries(bayarAll).map(([id, p]) => ({ id, ...p })), setoran: Object.entries(setoranAll).map(([id, t]) => ({ id, ...t })) })
+  const milikSaya = x => k.namaSaya.has(normNama(x.ke))
+  const pasangan = Object.values(h.pasangan).filter(milikSaya).filter(x => x.saldo > 0 || x.wajib || x.sudah || x.sudahTotal)
+    .map(x => ({ dari: x.dari, ke: x.ke, wajib: x.wajib, sudah: x.sudah, wajibTotal: x.wajibTotal, sudahTotal: x.sudahTotal, saldo: x.saldo, tunggakan: x.tunggakan, n: x.n, belumModal: x.belumModal }))
+  const transfer = h.semuaTf.filter(milikSaya).sort((a, b) => String(b.tgl).localeCompare(String(a.tgl))).slice(0, 100)
+    .map(t => ({ id: t.id, tgl: t.tgl, dari: t.dari, ke: t.ke, jumlah: Number(t.jumlah) || 0, catatan: t.catatan || '', bukti: t.bukti || '', diterima: t.diterima ? { oleh: t.diterima.oleh || '', at: tsIso(t.diterima.at) } : null }))
+  // Rincian bulan ini: tanpa nama/kontak customer
+  const baris = h.baris.filter(milikSaya).map(b => ({ tgl: b.p.tgl, orderId: b.p.orderId, orderNumber: ordersAll[b.p.orderId]?.orderNumber || '', division: b.p.division || ordersAll[b.p.orderId]?.division || '', dari: b.dari, lewat: b.lewat, dibayar: Number(b.p.jumlah) || 0, hak: b.modal, modalKosong: b.rasio == null }))
+  return json({ ok: true, bulan: bln, nama: [...k.divSaya.map(d => k.pemilik[d])].filter((v, i, a) => a.indexOf(v) === i), pasangan, transfer, baris })
+}
+async function handleHakSayaTerima(request, env) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const staff = await staffDariRequest(request, env)
+  if (!staff || staff.role !== 'divisi') return json({ error: 'Khusus Pemilik Divisi' }, 403)
+  const body = await request.json().catch(() => null)
+  const id = String(body?.id || '')
+  if (!/^[\w-]{1,128}$/.test(id)) return json({ error: 'Data tidak valid' }, 400)
+  const pid = env.FIREBASE_PROJECT_ID, token = await getFirebaseToken(env)
+  const [k, t] = await Promise.all([konteksHak(staff, pid, token), firestoreGet(pid, token, `setoran_pemilik/${id}`)])
+  if (!t?.fields) return json({ error: 'Transfer tidak ditemukan' }, 404)
+  const tf = parseFields(t.fields)
+  if (!k.namaSaya.has(normNama(tf.ke))) return json({ error: 'Transfer ini bukan untuk Anda' }, 403)
+  if (tf.diterima) return json({ ok: true, sudah: true })
+  await firestorePatch(pid, token, `setoran_pemilik/${id}`, { diterima: { oleh: staff.nama || '', olehUid: staff.uid, at: new Date() } })
+  return json({ ok: true })
 }
 
 // Data pesanan untuk supplier: hanya item yang ditugaskan, tanpa harga/modal/kontak/nama customer
