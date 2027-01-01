@@ -38,8 +38,10 @@
         <div class="form-group" style="margin-bottom:0"><label>Nama merek</label><input type="text" id="idMerek"></div>
         <div class="form-group" style="margin-bottom:0"><label>Nama badan usaha (sesuai NIB)</label><input type="text" id="idBadan"></div>
         <div class="form-group" style="margin-bottom:0"><label>Alamat usaha</label><input type="text" id="idAlamat" placeholder="Jl. …, Makassar"></div>
-        <div class="form-group" style="margin-bottom:0"><label>Telepon / WA usaha</label><input type="text" id="idTelepon" inputmode="tel" placeholder="08…"></div>
+        <div class="form-group" style="margin-bottom:0"><label>Telepon / WA usaha (utama / pusat)</label><input type="text" id="idTelepon" inputmode="tel" placeholder="08…"></div>
       </div>
+      <div style="font-size:12px;font-weight:700;margin:14px 0 4px">Nomor WA per divisi <span style="font-weight:400;color:rgba(3,69,67,.55)">— invoice order divisi itu memakai nomor ini; kosong = nomor utama</span></div>
+      <div id="idTelDivisi" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))"></div>
       <button type="button" class="btn btn-primary btn-sm" id="btnSimpanIdentitas" style="margin-top:10px">Simpan</button>
       <span id="hasilIdentitas" style="font-size:12px;margin-left:8px"></span>
     </div>
@@ -297,7 +299,7 @@
   import { compressImage } from './js/image.js'
   import { requireAuth } from './js/auth.js'
   import { migrasiKontak } from './js/kontak.js?v=20270102b'
-  import { muatIdentitas } from './js/identitas.js?v=20270102a'
+  import { muatIdentitas } from './js/identitas.js?v=20270102b'
   import { doc, getDoc, setDoc, getDocs, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISIONS, DIVISION_META } from './js/utils.js'
   import { banksCustomer, qrisCustomer, banksPemilikDivisi } from './js/pembayaran.js?v=20261116a'
@@ -465,6 +467,9 @@
       document.getElementById('idBadan').value = i.namaBadan || ''
       document.getElementById('idAlamat').value = i.alamat || ''
       document.getElementById('idTelepon').value = i.telepon || ''
+      document.getElementById('idTelDivisi').innerHTML = DIVISIONS.map(d => `<label style="display:flex;align-items:center;gap:6px;font-size:12px">
+        <span style="min-width:96px">${DIVISION_META[d].icon} ${DIVISION_META[d].label}</span>
+        <input type="text" class="idTelDiv" data-div="${d}" inputmode="tel" placeholder="nomor utama" value="${String(i.teleponDivisi?.[d] || '').replace(/"/g, '&quot;')}" style="flex:1;min-width:0"></label>`).join('')
     })
     document.getElementById('btnSimpanIdentitas').onclick = async function () {
       const v = id => document.getElementById(id).value.trim()
@@ -472,7 +477,8 @@
       if (!v('idMerek') || !v('idBadan')) { el.textContent = '⚠️ Nama merek & badan usaha wajib diisi'; return }
       this.disabled = true
       try {
-        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), diubahAt: Timestamp.now() })
+        const teleponDivisi = Object.fromEntries([...document.querySelectorAll('.idTelDiv')].map(x => [x.dataset.div, x.value.trim()]).filter(([, n]) => n))
+        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), teleponDivisi, diubahAt: Timestamp.now() })
         el.textContent = '✓ Tersimpan'
       } catch (e) { el.textContent = '❌ ' + e.message }
       this.disabled = false

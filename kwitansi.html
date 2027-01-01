@@ -48,7 +48,7 @@
 <script type="module">
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady } from './js/auth.js'
-  import { muatIdentitas, identitasHtml, identitasTeks } from './js/identitas.js?v=20270102a'
+  import { muatIdentitas, identitasHtml, identitasTeks } from './js/identitas.js?v=20270102b'
   import { isiKontakOwner, kunciPelanggan } from './js/kontak.js?v=20270102b'
   import { doc, getDoc, getDocs, collection, query, where } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, fmtCurrency } from './js/utils.js'
@@ -129,14 +129,14 @@
         <div class="jumlah">${fmtCurrency(d.jumlah)}</div>
         <div class="ttd"><div>${esc(order.lokasiNama || 'Makassar')}, ${esc(tglPanjang(d.tgl))}<br>Penerima,<div style="height:56px"></div><b>${esc(d.penerima)}</b></div></div>
       </div>
-      <div style="margin-top:18px;border-top:1px solid rgba(3,69,67,.12);padding-top:8px;text-align:center">${identitasHtml()}</div>`
+      <div style="margin-top:18px;border-top:1px solid rgba(3,69,67,.12);padding-top:8px;text-align:center">${identitasHtml(order.division)}</div>`
   }
 
   window.kirimWa = () => {
     const d = data(), sisa = d.sisa
     const teks = [`*KWITANSI HARMONI*`, `No. ${d.no}`, ``, `Telah terima dari: *${order.customerName}*`, `Sejumlah: *${fmtCurrency(d.jumlah)}*`, `(${rapih(terbilang(d.jumlah) + ' rupiah')})`, `Untuk: ${d.untuk} pesanan ${order.orderNumber}`, ``,
       ...d.rincian.map(x => `• ${tglPanjang(x.tgl)} — ${labelRekening(x)} — ${x.jumlah < 0 ? '−' + fmtCurrency(-x.jumlah) : fmtCurrency(x.jumlah)}`), ``,
-      `Total pesanan: ${fmtCurrency(order.totalPrice || 0)}`, `Sudah dibayar: ${fmtCurrency(d.dibayar)}`, sisa <= 0 ? `✅ *LUNAS*` : `Sisa: *${fmtCurrency(sisa)}*`, ``, `Terima kasih 🙏 — Harmoni`, ``, identitasTeks()].join('\n')
+      `Total pesanan: ${fmtCurrency(order.totalPrice || 0)}`, `Sudah dibayar: ${fmtCurrency(d.dibayar)}`, sisa <= 0 ? `✅ *LUNAS*` : `Sisa: *${fmtCurrency(sisa)}*`, ``, `Terima kasih 🙏 — Harmoni`, ``, identitasTeks(order.division)].join('\n')
     // Kontak customer disembunyikan dari Pemilik Divisi
     const no = profile?.role === 'divisi' ? '' : String(order.customerContact || '').replace(/\D/g, '').replace(/^0/, '62')
     window.open(no.startsWith('62') ? `https://api.whatsapp.com/send?phone=${no}&text=${encodeURIComponent(teks)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(teks)}`, '_blank')
