@@ -42,6 +42,8 @@
       </div>
       <div style="font-size:12px;font-weight:700;margin:14px 0 4px">Nomor WA per divisi <span style="font-weight:400;color:rgba(3,69,67,.55)">— invoice order divisi itu memakai nomor ini; kosong = nomor utama</span></div>
       <div id="idTelDivisi" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))"></div>
+      <div style="font-size:12px;font-weight:700;margin:14px 0 4px">Alamat &amp; nomor per cabang / titik <span style="font-weight:400;color:rgba(3,69,67,.55)">— invoice order dari cabang itu memakai data ini; kosong = data di atas</span></div>
+      <div id="idLokasi" style="display:grid;gap:8px"></div>
       <button type="button" class="btn btn-primary btn-sm" id="btnSimpanIdentitas" style="margin-top:10px">Simpan</button>
       <span id="hasilIdentitas" style="font-size:12px;margin-left:8px"></span>
     </div>
@@ -299,7 +301,7 @@
   import { compressImage } from './js/image.js'
   import { requireAuth } from './js/auth.js'
   import { migrasiKontak } from './js/kontak.js?v=20270102b'
-  import { muatIdentitas } from './js/identitas.js?v=20270102b'
+  import { muatIdentitas } from './js/identitas.js?v=20270102c'
   import { doc, getDoc, setDoc, getDocs, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISIONS, DIVISION_META } from './js/utils.js'
   import { banksCustomer, qrisCustomer, banksPemilikDivisi } from './js/pembayaran.js?v=20261116a'
@@ -462,7 +464,14 @@
         </div>`
       return
     }
-    muatIdentitas().then(i => {
+    Promise.all([muatIdentitas(), getDocs(collection(db, 'lokasi')).catch(() => ({ docs: [] }))]).then(([i, lS]) => {
+      const esA = t => String(t || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+      const loks = lS.docs.map(d => ({ id: d.id, ...d.data() })).filter(l => l.aktif !== false && l.tipe !== 'pusat').sort((a, b) => String(a.nama).localeCompare(String(b.nama)))
+      document.getElementById('idLokasi').innerHTML = loks.length ? loks.map(l => `<div class="idLok" data-lok="${esA(l.id)}" style="display:grid;grid-template-columns:minmax(120px,1fr) 2fr 1fr;gap:6px;align-items:center;font-size:12px">
+        <span>📍 ${esA(l.nama)} <span style="color:rgba(3,69,67,.45)">(${esA(l.tipe || '')})</span></span>
+        <input type="text" class="idLokAlamat" placeholder="alamat cabang" value="${esA(i.lokasi?.[l.id]?.alamat)}" style="min-width:0">
+        <input type="text" class="idLokTel" inputmode="tel" placeholder="nomor cabang" value="${esA(i.lokasi?.[l.id]?.telepon)}" style="min-width:0"></div>`).join('')
+        : '<div style="font-size:12px;color:rgba(3,69,67,.5)">Belum ada cabang/titik aktif.</div>'
       document.getElementById('idMerek').value = i.namaMerek || ''
       document.getElementById('idBadan').value = i.namaBadan || ''
       document.getElementById('idAlamat').value = i.alamat || ''
@@ -478,7 +487,8 @@
       this.disabled = true
       try {
         const teleponDivisi = Object.fromEntries([...document.querySelectorAll('.idTelDiv')].map(x => [x.dataset.div, x.value.trim()]).filter(([, n]) => n))
-        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), teleponDivisi, diubahAt: Timestamp.now() })
+        const lokasi = Object.fromEntries([...document.querySelectorAll('.idLok')].map(r => [r.dataset.lok, { alamat: r.querySelector('.idLokAlamat').value.trim(), telepon: r.querySelector('.idLokTel').value.trim() }]).filter(([, x]) => x.alamat || x.telepon))
+        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), teleponDivisi, lokasi, diubahAt: Timestamp.now() })
         el.textContent = '✓ Tersimpan'
       } catch (e) { el.textContent = '❌ ' + e.message }
       this.disabled = false

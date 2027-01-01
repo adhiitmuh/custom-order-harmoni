@@ -97,7 +97,7 @@
   import { attachMentionAutocomplete, loadStaff, parseMentions, writeMentionNotifs, highlightMentions } from './js/mentions.js'
   import { tawarkanWaDivisi, linkOrder } from './js/notifwa.js'
   import { isiKontakOwner, ubahKontakOrder, namaUntuk, samarkanTeks } from './js/kontak.js?v=20270102b'
-  import { muatIdentitas, identitasHtml, identitasTeks } from './js/identitas.js?v=20270102b'
+  import { muatIdentitas, identitasHtml, identitasTeks } from './js/identitas.js?v=20270102c'
   import { daftarPenjahit, pembayaranPenjahit, statusUpahPenjahit, cekUpahKet, totalDariKet } from './js/penjahit.js?v=20261208a'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
@@ -1472,7 +1472,7 @@
           <div style="border-top:1px solid rgba(3,69,67,.08);padding-top:18px;text-align:center">
             <p style="font-size:11px;color:#92400e;margin-bottom:8px;border:1.5px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 10px;text-align:left;font-weight:800;text-transform:uppercase;line-height:1.45">📌 KETENTUAN: MOHON PERIKSA KEMBALI DESAIN, NAMA, UKURAN &amp; JUMLAH SEBELUM KONFIRMASI. ${PESAN_KUNCI.toUpperCase()}</p>
             <p style="font-size:12px;color:rgba(3,69,67,.6)">Terima kasih telah mempercayakan pesanan Anda kepada <strong>Harmoni</strong></p>
-            <div style="margin-top:8px">${identitasHtml(order.division)}</div>
+            <div style="margin-top:8px">${identitasHtml(order)}</div>
           </div>
         </div>
       </div>`
@@ -4213,7 +4213,7 @@
       isPaid ? `✅ Status Pembayaran: LUNAS` : `⚠ Mohon segera melunasi sisa pembayaran`, ``,
       `📌 *MOHON PERIKSA KEMBALI DESAIN, NAMA, UKURAN & JUMLAH. ${PESAN_KUNCI.toUpperCase()}*`, ``,
       `Terima kasih telah mempercayakan pesanan Anda kepada *Harmoni* 🙏`, ``,
-      identitasTeks(order.division),
+      identitasTeks(order),
     ].filter(Boolean).join('\n')
   }
 
