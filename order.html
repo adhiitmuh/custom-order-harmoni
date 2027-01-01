@@ -96,7 +96,7 @@
   import { DIVISIONS, DIVISION_META, STATUS_LABEL, STATUS_CLASS, fmtCurrency, fmtDate, paymentStatus, timeAgo, hasContactInfo, detectSuspiciousMsg, generateChatToken } from './js/utils.js'
   import { attachMentionAutocomplete, loadStaff, parseMentions, writeMentionNotifs, highlightMentions } from './js/mentions.js'
   import { tawarkanWaDivisi, linkOrder } from './js/notifwa.js'
-  import { isiKontakOwner, ubahKontakOrder, namaUntuk } from './js/kontak.js?v=20270102a'
+  import { isiKontakOwner, ubahKontakOrder, namaUntuk, samarkanTeks } from './js/kontak.js?v=20270102b'
   import { muatIdentitas, identitasHtml, identitasTeks } from './js/identitas.js?v=20270102a'
   import { daftarPenjahit, pembayaranPenjahit, statusUpahPenjahit, cekUpahKet, totalDariKet } from './js/penjahit.js?v=20261208a'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
@@ -3528,7 +3528,7 @@
             ${m.type==='file'&&m.imageUrl
               ? `<a href="${m.imageUrl}" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;background:rgba(0,0,0,.08);border-radius:8px;text-decoration:none;font-size:12px;font-weight:600">📎 ${esc(m.fileName||'File')}</a>`
               : m.imageUrl ? `<a href="${m.imageUrl}" target="_blank"><img src="${m.imageUrl}" style="max-width:200px;max-height:160px;border-radius:6px;display:block"></a>` : ''}
-            ${m.text ? esc(m.text).replace(/\n/g,'<br>') : ''}
+            ${m.text ? esc(samarkanTeks(m.text, profile)).replace(/\n/g,'<br>') : ''}
           </div>
         </div>`
       }).join('')
@@ -3856,7 +3856,7 @@
       return `<div style="display:flex;flex-direction:column;align-items:${align}">
         <span style="font-size:10px;color:rgba(3,69,67,.4);margin-bottom:2px">${name} · ${timeAgo(m.createdAt)}${editedTag}</span>
         <div id="vcmsg-${m.id}" style="background:${bg};color:${color};padding:8px 12px;border-radius:${radius};font-size:13px;line-height:1.5;word-break:break-word;max-width:80%">
-          ${imgHtml}${m.text ? esc(m.text).replace(/\n/g,'<br>') : ''}
+          ${imgHtml}${m.text ? esc(samarkanTeks(m.text, getProfile())).replace(/\n/g,'<br>') : ''}
         </div>
         ${actionBtns}
       </div>`

@@ -59,7 +59,7 @@
   const escH = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
   import { db } from './js/config.js'
   import { requireAuth, getProfile, dataAuthReady, canSeeOrder, ordersQuery } from './js/auth.js'
-  import { namaUntuk } from './js/kontak.js?v=20270102a'
+  import { namaUntuk } from './js/kontak.js?v=20270102b'
   import { collection, query, orderBy, limit, getDocs, doc, getDoc, setDoc, where, onSnapshot, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, STATUS_LABEL, STATUS_CLASS, fmtCurrency, paymentStatus, daysDiff } from './js/utils.js'
 

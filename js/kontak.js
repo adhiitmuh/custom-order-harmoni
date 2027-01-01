@@ -50,3 +50,13 @@ export const migrasiKontak = () => { _peta = null; return panggil('/pelanggan/mi
 
 // Produksi tidak perlu tahu siapa pembelinya: tampilkan nomor order sebagai ganti nama (hanya tampilan)
 export const namaUntuk = (o, profile, pengganti) => profile?.role === 'production' ? (pengganti ?? (o.orderNumber || 'Pelanggan')) : (o.customerName || '')
+
+// Nomor HP yang ditulis di isi chat (mis. customer mengetik nomornya) disamarkan untuk selain Owner — tampilan saja
+const RE_HP = /(?:\+?62|\b0)[\s.-]?8(?:[\s.-]?\d){7,12}/g
+export function samarkanTeks(teks, profile) {
+  if (!teks || profile?.role === 'owner') return teks
+  return String(teks).replace(RE_HP, m => {
+    const d = m.replace(/\D/g, ''), lokal = d.startsWith('62') ? '0' + d.slice(2) : d
+    return lokal.slice(0, 4) + '••••' + lokal.slice(-3)
+  })
+}

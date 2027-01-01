@@ -242,6 +242,7 @@
 <script type="module">
 import { db, auth, storage } from './js/config.js'
 import { requireAuth, dataAuthReady, getProfile, getActiveDivisions, ordersQuery, canSeeOrder } from './js/auth.js'
+import { samarkanTeks } from './js/kontak.js?v=20270102b'
 import { resetMentionCount } from './js/mentions.js'
 import { jalurChat, bolehBalasCustomer } from './js/jalurChat.js?v=20261219a'
 import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -389,7 +390,7 @@ function renderList() {
           <span class="tr-name">${esc(t.customerName || 'Customer')}</span>
           ${t.hasFlag ? `<span title="Ada pesan mencurigakan" style="font-size:12px">🚩</span>` : ''}
         </div>
-        <div class="tr-preview">${esc(t.lastMessage || '—')}</div>
+        <div class="tr-preview">${esc(samarkanTeks(t.lastMessage, getProfile()) || '—')}</div>
         <div class="tr-footer">
           <span class="badge ${stCls}" style="font-size:9px;padding:2px 6px">${stLabel}</span>
           <div style="display:flex;align-items:center;gap:4px">
@@ -578,7 +579,7 @@ function renderMessages(msgs) {
           ${!isCustomer && !isAI && m.senderName ? `<div class="sender-label">${esc(m.senderName)}</div>` : ''}
           <div class="bubble ${st}${m.flagged ? ' flagged' : ''}">
             ${m.imageUrl ? `<a href="${m.imageUrl}" target="_blank"><img src="${m.imageUrl}" style="max-width:200px;max-height:200px;border-radius:8px;display:block;object-fit:cover;margin-bottom:${m.content ? '6px' : '0'}"></a>` : ''}
-            ${m.content ? `<div style="white-space:pre-wrap">${esc(m.content || '')}</div>` : ''}
+            ${m.content ? `<div style="white-space:pre-wrap">${esc(samarkanTeks(m.content, getProfile()) || '')}</div>` : ''}
             ${m.flagged ? `<div class="flag-tag">🚩 ${esc(m.flagReason || 'Konten mencurigakan')}</div>` : ''}
             <div class="bubble-time">${time}</div>
           </div>
