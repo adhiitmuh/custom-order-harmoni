@@ -986,8 +986,8 @@
         </div>
       </div>
 
-      <!-- Chat Panel (produksi tidak berhubungan langsung dengan customer — koordinasi lewat chat internal) -->
-      <div class="card no-print" id="chat" style="margin-top:20px;scroll-margin-top:70px${profile.role === 'production' ? ';display:none' : ''}">
+      <!-- Chat Panel — produksi hanya untuk divisi order ini (konsultasi desain sebagai "Tim Desain"), tanpa nama/nomor customer -->
+      <div class="card no-print" id="chat" style="margin-top:20px;scroll-margin-top:70px${profile.role === 'production' && !isProduksiOrder ? ';display:none' : ''}">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
           <div style="display:flex;align-items:center;gap:8px">
             <h2 style="font-size:14px;font-weight:700">💬 Chat Design</h2>
@@ -3516,7 +3516,7 @@
         const align = isMe ? 'flex-end' : 'flex-start'
         const staffLabel = esc(m.senderBranch ? `${m.senderName} • ${m.senderBranch}` : m.senderName)
         const name = isCustomer
-          ? `👤 ${esc(m.senderName)}`
+          ? `👤 ${profile?.role === 'production' ? 'Customer' : esc(m.senderName)}`
           : m.senderRole === 'production'
             ? `🎨 Tim Desain — ${staffLabel}`
             : `💬 CS Harmoni — ${staffLabel}`
@@ -3556,7 +3556,8 @@
       const lokMap = {}
       if (order.lokasiId) { const l = await getDoc(doc(db, 'lokasi', order.lokasiId)); if (l.exists()) lokMap[order.lokasiId] = l.data() }
       _jalur = jalurChat(order, lokMap, divMap)
-      _bolehBalas = bolehBalasCustomer(getProfile(), _jalur)
+      // Produksi divisi order ini boleh ikut membalas untuk konsultasi desain (pesan tercatat sebagai Tim Desain & ikut dipantau)
+      _bolehBalas = bolehBalasCustomer(getProfile(), _jalur) || hasProductionAccess(getProfile(), order.division)
     } catch (e) { console.warn('[jalur chat]', e); _jalur = null; _bolehBalas = true; return }
     const el = document.getElementById('chatJalur'); if (!el) return
     el.innerHTML = `<div style="font-size:12px;border-radius:9px;padding:8px 11px;margin-bottom:10px;${_bolehBalas ? 'background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0' : 'background:#fff7ed;color:#9a3412;border:1px solid #fed7aa'}">

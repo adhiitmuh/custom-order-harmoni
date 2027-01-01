@@ -18,7 +18,7 @@ Detail lama (rencana bot WA, Fonnte/WA Cloud API, strategi token Claude) sudah d
   - Order Baru: nomor diketik → layar "Cek nomor ke customer" (dibacakan ulang) → disimpan; setelah itu admin hanya melihat samaran. Saran nama customer lama menampilkan samaran, dipilih = pakai `pelangganId`.
   - Halaman yang butuh nomor memanggil `isiKontakOwner(profile, orders)`: Owner → `o.customerContact` diisi di memori; role lain → field lama dibuang. Pengelompokan customer pakai `kunciPelanggan(o)`; `customer_followup/{pelangganId}`.
   - Tombol WA ke customer untuk non-Owner membuka WhatsApp tanpa nomor (diteruskan lewat WA toko) sampai Inbox WA (balas dari web lewat nomor toko) selesai.
-  - Produksi: nama customer diganti no. order (`namaUntuk`), baris kontak & panel chat customer disembunyikan (tampilan saja — nama masih ada di dokumen order).
+  - Produksi: nama customer diganti no. order (`namaUntuk`), baris kontak disembunyikan (tampilan saja — nama masih ada di dokumen order). Chat customer: produksi divisi order itu boleh baca & balas (konsultasi desain, label "🎨 Tim Desain", nama customer tampil "Customer"); produksi divisi lain tidak melihat panel chat.
 - Modal/profit tidak pernah tampil di invoice/halaman customer; `price_list` diblokir untuk anonymous (customer pakai `price_list_public`).
 - **Semua uang masuk wajib foto bukti** (termasuk tunai; DP di order baru kecuali marketplace). Setoran tunai di Tutup Kasir wajib bukti. Naik DP hanya lewat "+ Tambah Pembayaran", bukan edit order.
 - **Teks dari customer/staf wajib di-escape** sebelum masuk `innerHTML` (`esc` di `js/utils.js` untuk halaman baru; halaman lama punya `esc`/`escH`/`escN` lokal); id ke handler lewat `data-` atribut, bukan string `onclick`.
