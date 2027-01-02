@@ -28,7 +28,12 @@ export function statusUpahPenjahit(o) {
     const upah = Number(t.upah) || 0
     total += upah
     const p = pembayaranPenjahit(o, t)
-    if (p) { lunasCount++; dibayar += Number(p.jumlah ?? upah) || 0 }
+    if (p) {
+      const bayar = Number(p.jumlah ?? upah) || 0
+      dibayar += bayar
+      // Ditransfer kurang dari upah tercatat = belum lunas (sisanya tetap tampil)
+      if (!upah || bayar >= upah) lunasCount++
+    }
   })
   const status = lunasCount === list.length ? 'lunas' : lunasCount > 0 ? 'sebagian' : 'belum'
   return { status, total, dibayar, sisa: Math.max(0, total - dibayar), jumlah: list.length, lunasCount }

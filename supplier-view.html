@@ -72,6 +72,10 @@
     messagingSenderId: "230484579154",
     appId: "1:230484579154:web:929f7772c2db041466608b"
   }
+  // Teks dari staf/supplier tampil sebagai teks biasa; nomor HP disamarkan (vendor tidak boleh mendapat kontak customer)
+  const escS = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const samarHp = t => String(t ?? '').replace(/(?:\+?62|\b0)[\s.-]?8(?:[\s.-]?\d){7,12}/g, '[nomor disembunyikan]')
+  const aman = t => escS(samarHp(t))
   const app     = initializeApp(firebaseConfig, 'supplier-view')
   const db      = getFirestore(app)
   const auth    = getAuth(app)
@@ -168,7 +172,7 @@
       </div>
       <div class="info-row">
         <span class="info-label">Spesifikasi</span>
-        <span class="info-val" style="max-width:60%">${order.varian || order.notes || '—'}</span>
+        <span class="info-val" style="max-width:60%">${aman(order.varian || order.notes || '—')}</span>
       </div>
       <div class="info-row">
         <span class="info-label">Target Selesai</span>
@@ -194,9 +198,9 @@
         <tbody>
           ${assignedItems.map(it => `
           <tr>
-            <td style="font-weight:600">${it.name || '—'}</td>
+            <td style="font-weight:600">${aman(it.name || '—')}</td>
             <td style="text-align:center;font-weight:700">${it.qty || 0}</td>
-            <td style="color:rgba(3,69,67,.6);font-size:12px">${it.varian || it.notes || '—'}</td>
+            <td style="color:rgba(3,69,67,.6);font-size:12px">${aman(it.varian || it.notes || '—')}</td>
           </tr>`).join('')}
         </tbody>
       </table>
@@ -243,7 +247,7 @@
           <div style="height:6px;background:rgba(3,69,67,.08);border-radius:3px;margin-bottom:6px">
             <div style="height:6px;background:#034543;border-radius:3px;width:${u.percentage||0}%"></div>
           </div>
-          ${u.notes ? `<div style="font-size:12px;color:rgba(3,69,67,.6)">${u.notes}</div>` : ''}
+          ${u.notes ? `<div style="font-size:12px;color:rgba(3,69,67,.6)">${aman(u.notes)}</div>` : ''}
         </div>`).join('')
         : '<p style="font-size:13px;color:rgba(3,69,67,.35);text-align:center;padding:10px 0">Belum ada update progress</p>'}
       </div>
@@ -385,7 +389,7 @@
           <div style="height:6px;background:rgba(3,69,67,.08);border-radius:3px;margin-bottom:6px">
             <div style="height:6px;background:#034543;border-radius:3px;width:${u.percentage||0}%"></div>
           </div>
-          ${u.notes ? `<div style="font-size:12px;color:rgba(3,69,67,.6)">${u.notes}</div>` : ''}
+          ${u.notes ? `<div style="font-size:12px;color:rgba(3,69,67,.6)">${aman(u.notes)}</div>` : ''}
           ${u.photos?.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${u.photos.map(p=>`<a href="${p}" target="_blank"><img src="${p}" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1.5px solid rgba(3,69,67,.1)"></a>`).join('')}</div>` : ''}
         </div>`).join('')
     } catch(e) {
@@ -463,7 +467,7 @@
       return `<div style="display:flex;flex-direction:column;align-items:${align}">
         <span style="font-size:10px;color:rgba(3,69,67,.4);margin-bottom:2px">${name} · ${timeAgo(m.createdAt)}${editedTag}</span>
         <div id="smsg-${m.id}" style="background:${bg};color:${color};padding:8px 12px;border-radius:${radius};font-size:13px;line-height:1.5;word-break:break-word;max-width:80%;border:1px solid rgba(3,69,67,.08)">
-          ${imgHtml}${m.text ? m.text.replace(/\n/g,'<br>') : ''}
+          ${imgHtml}${m.text ? aman(m.text).replace(/\n/g,'<br>') : ''}
         </div>
         ${actionBtns}
       </div>`
