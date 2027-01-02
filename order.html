@@ -97,7 +97,7 @@
   import { attachMentionAutocomplete, loadStaff, parseMentions, writeMentionNotifs, highlightMentions } from './js/mentions.js'
   import { tawarkanWaDivisi, linkOrder } from './js/notifwa.js'
   import { isiKontakOwner, ubahKontakOrder, samarkanTeks } from './js/kontak.js?v=20270102c'
-  import { muatIdentitas, identitasHtml, identitasTeks } from './js/identitas.js?v=20270102c'
+  import { muatIdentitas, identitasHtml, identitasTeks, nomorResmi } from './js/identitas.js?v=20270102d'
   import { daftarPenjahit, pembayaranPenjahit, statusUpahPenjahit, cekUpahKet, totalDariKet } from './js/penjahit.js?v=20261208a'
   import { pasangBacaFoto } from './js/ocrNama.js?v=20261112b'
   import { hitungNama, labelNama } from './js/namaPapan.js?v=20261112d'
@@ -1957,7 +1957,7 @@
     const pct = Number(document.getElementById('progressRange').value)
     if (!note) { alert('Isi keterangan progres dulu'); return }
     // Catatan progres tampil di chat customer → nomor HP/kontak diblokir (sama dengan chat)
-    if (hasContactInfo(note)) { alert('⚠ Keterangan progres mengandung nomor HP / kontak / link — hapus dulu. Catatan ini dilihat customer.'); return }
+    if (hasContactInfo(note, await nomorResmi())) { alert('⚠ Keterangan progres mengandung nomor HP / kontak / link — hapus dulu. Catatan ini dilihat customer.'); return }
     // Setiap update progres wajib foto — pelanggan memantau pesanannya lewat foto ini (dijanjikan di website)
     if (!(document.getElementById('progressFiles')?.files || []).length) { alert('Foto progres wajib — foto hasil kerja terbaru (pelanggan melihat foto ini di link pesanannya)'); return }
     const btn = document.getElementById('saveProgressBtn')
@@ -2023,7 +2023,7 @@
 
   window.saveEditProgress = async function(uid) {
     const note = document.getElementById(`pnote-${uid}`).value.trim()
-    if (note && hasContactInfo(note)) { alert('⚠ Keterangan progres mengandung nomor HP / kontak / link — hapus dulu.'); return }
+    if (note && hasContactInfo(note, await nomorResmi())) { alert('⚠ Keterangan progres mengandung nomor HP / kontak / link — hapus dulu.'); return }
     const pct  = Number(document.getElementById(`prange-${uid}`).value)
     if (!note) return
     const btn = event?.target
@@ -3586,7 +3586,7 @@
 
     const profile = getProfile()
 
-    if (hasContactInfo(text)) {
+    if (hasContactInfo(text, await nomorResmi())) {
       addDoc(collection(db,'chat_flags'), {
         chatToken: order.chatToken,
         orderId,
@@ -3990,7 +3990,7 @@
     if (!ta) return
     const newText = ta.value.trim()
     if (!newText) return
-    if (hasContactInfo(newText)) { alert('⚠ Pesan mengandung informasi kontak.'); return }
+    if (hasContactInfo(newText, await nomorResmi())) { alert('⚠ Pesan mengandung informasi kontak.'); return }
     try {
       await updateDoc(currentVendorChatDocRef(msgId), {
         text: newText, edited: true, editedAt: Timestamp.now()
@@ -4033,7 +4033,7 @@
     const text  = input.value.trim()
     const file  = _vendorPhotoFile ? await compressImage(_vendorPhotoFile) : null
     if (!text && !file) return
-    if (text && hasContactInfo(text)) {
+    if (text && hasContactInfo(text, await nomorResmi())) {
       alert('⚠ Pesan mengandung informasi kontak yang tidak boleh dibagikan.')
       return
     }

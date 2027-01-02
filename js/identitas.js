@@ -2,6 +2,7 @@
 // Diatur Owner di Pengaturan → 🏢 Identitas usaha (settings/identitas_usaha).
 import { db } from './config.js'
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+import { loadNoWaDivisi } from './notifwa.js'
 
 // teleponDivisi: { [divisi]: nomor WA toko divisi itu }; lokasi: { [lokasiId]: { alamat, telepon } } untuk cabang/titik.
 // Urutan: data cabang order itu → nomor divisi → alamat/nomor utama (pusat).
@@ -30,4 +31,21 @@ export function identitasHtml(o = {}, i = _id || IDENTITAS_AWAL) {
 
 export function identitasTeks(o = {}, i = _id || IDENTITAS_AWAL) {
   return [`_${i.namaMerek} — dikelola oleh ${i.namaBadan}_`, kontakUntuk(i, o).filter(Boolean).join(' · ')].filter(Boolean).join('\n')
+}
+
+// Nomor resmi yang boleh dikirim di chat (pengecualian blokir kontak): telepon usaha/divisi/cabang (Identitas usaha),
+// WA divisi (Kelola Divisi), nomor & rekening di Arsip WA (settings/wa_meta.putih), dan rekening toko (payment_info)
+let _resmi = null
+export async function nomorResmi() {
+  if (_resmi) return _resmi
+  const [i, waDiv, meta, bayar] = await Promise.all([
+    muatIdentitas(),
+    loadNoWaDivisi().catch(() => ({})),
+    getDoc(doc(db, 'settings', 'wa_meta')).then(s => s.exists() ? s.data() : {}).catch(() => ({})),
+    getDoc(doc(db, 'settings', 'payment_info')).then(s => s.exists() ? s.data() : {}).catch(() => ({})),
+  ])
+  const daftar = [i.telepon, ...Object.values(i.teleponDivisi || {}), ...Object.values(i.lokasi || {}).map(l => l?.telepon),
+    ...Object.values(waDiv || {}), ...(meta.putih || []), ...(bayar.banks || []).map(b => b.accountNumber)]
+  _resmi = daftar.flatMap(x => String(x || '').match(/\+?\d(?:[\s.-]?\d){7,}/g) || [])
+  return _resmi
 }

@@ -243,6 +243,7 @@
 import { db, auth, storage } from './js/config.js'
 import { requireAuth, dataAuthReady, getProfile, getActiveDivisions, ordersQuery, canSeeOrder } from './js/auth.js'
 import { samarkanTeks } from './js/kontak.js?v=20270102c'
+import { nomorResmi } from './js/identitas.js?v=20270102d'
 import { resetMentionCount } from './js/mentions.js'
 import { jalurChat, bolehBalasCustomer } from './js/jalurChat.js?v=20261219a'
 import { ref, uploadBytesResumable, getDownloadURL } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
@@ -634,7 +635,7 @@ window.sendReply = async function() {
   }
 
   // Block contact info (both thread types)
-  if (hasContactInfo(msg)) {
+  if (hasContactInfo(msg, await nomorResmi())) {
     addDoc(collection(db, 'chat_flags'), {
       chatToken: thread.token || activeThreadId,
       orderId: thread.orderId || null,

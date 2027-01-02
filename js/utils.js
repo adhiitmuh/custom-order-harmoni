@@ -97,8 +97,14 @@ export function generateChatToken() {
   return Array.from(array, b => chars[b % chars.length]).join('')
 }
 
-export function hasContactInfo(text) {
-  const t = text
+// Nomor resmi Harmoni (pusat/divisi/cabang, rekening toko) boleh dikirim: `putih` = daftar nomor (lihat nomorResmi() di js/identitas.js)
+const angkaNomor = s => { let d = String(s).replace(/\D/g, ''); if (d.startsWith('0')) d = '62' + d.slice(1); else if (d.startsWith('8')) d = '62' + d; return d }
+export function hasContactInfo(text, putih = []) {
+  let t = String(text || '')
+  if (putih.length) {
+    const izin = new Set(putih.map(angkaNomor).filter(d => d.length >= 8))
+    t = t.replace(/\+?\d(?:[\s.-]?\d){7,}/g, m => izin.has(angkaNomor(m)) ? ' ' : m)
+  }
   if (/\b0\d{8,12}\b/.test(t)) return true
   if (/\+62\d{7,12}/.test(t)) return true
   if (/\b62\d{8,12}\b/.test(t)) return true
