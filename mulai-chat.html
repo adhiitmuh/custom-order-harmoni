@@ -22,6 +22,7 @@
     button{width:100%;padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;margin-top:14px;background:#034543;color:#fff}
     button.kedua{background:#e8f1ef;color:#034543}
     button:disabled{opacity:.6;cursor:wait}
+    .pilihan button{margin-top:8px;text-align:left;font-size:15px}
     .galat{display:none;margin-top:12px;font-size:13px;color:#b91c1c;background:#fee2e2;border-radius:10px;padding:10px}
     .catatan{font-size:11px;color:rgba(3,69,67,.45);margin-top:16px;line-height:1.5}
   </style>
@@ -35,8 +36,10 @@
   const WORKER_URL = 'https://harmoni-order-api.adhiitmuh.workers.dev'
   const CHAT_URL = 'chat.html?t='
   const q = new URLSearchParams(location.search)
-  const d = q.get('d') || '', l = q.get('l') || ''
-  const kunciLama = 'mulai_chat_' + d + '_' + l
+  // Tanpa ?d= (link chat umum, mis. dari website): customer memilih kebutuhannya dulu; "Belum tahu" = umum → CS pusat
+  let d = q.get('d') || ''
+  const l = q.get('l') || ''
+  let kunciLama = 'mulai_chat_' + d + '_' + l
   const kartu = document.getElementById('kartu')
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
@@ -44,8 +47,25 @@
     kartu.innerHTML = `<div class="ikon">🔗</div><h1>Link tidak bisa dibuka</h1><p class="sub">${esc(pesan)}</p>`
   }
 
+  async function pilihKebutuhan() {
+    kartu.innerHTML = '<div class="ikon">💬</div><h1>Memuat…</h1>'
+    let info
+    try {
+      const r = await fetch(`${WORKER_URL}/mulai-chat`)
+      info = await r.json()
+      if (!r.ok) return gagal(info.error || 'Link tidak valid.')
+    } catch (e) { return gagal('Koneksi bermasalah. Coba muat ulang halaman ini ya Kak.') }
+    kartu.innerHTML = `
+      <div class="ikon">💬</div>
+      <h1>Chat Harmoni</h1>
+      <p class="sub">Mau tanya soal apa, Kak? Pilih supaya langsung dibalas admin yang tepat.</p>
+      <div class="pilihan">${(info.divisi || []).map(x => `<button type="button" class="kedua" data-d="${esc(x.key)}">${esc(x.icon)} ${esc(x.label)}</button>`).join('')}
+        <button type="button" data-d="umum">💬 Belum tahu / pertanyaan umum</button></div>`
+    kartu.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { d = b.dataset.d; kunciLama = 'mulai_chat_' + d + '_' + l; mulai() })
+  }
+
   async function mulai() {
-    if (!d) return gagal('Link tidak lengkap. Silakan minta link terbaru ke toko ya Kak.')
+    if (!d) return pilihKebutuhan()
     let info
     try {
       const r = await fetch(`${WORKER_URL}/mulai-chat?d=${encodeURIComponent(d)}${l ? '&l=' + encodeURIComponent(l) : ''}`)
@@ -57,6 +77,7 @@
     kartu.innerHTML = `
       <div class="ikon">${esc(info.divisi.icon || '💬')}</div>
       <h1>Chat ${esc(info.divisi.label)}</h1>
+      ${q.get('d') ? '' : '<p class="sub" style="margin-top:-6px"><a href="#" id="gantiPilihan">← ganti pilihan</a></p>'}
       <p class="sub">Harmoni${tempat}<br>Tanya harga, kirim desain, pesan & cek progres — semua di satu tempat.</p>
       ${lama ? `<button type="button" onclick="location.href='${CHAT_URL}' + encodeURIComponent(localStorage.getItem(kunciLama))">💬 Lanjutkan chat sebelumnya</button>
         <p class="sub" style="margin:18px 0 10px">atau mulai chat baru:</p>` : ''}
@@ -67,8 +88,9 @@
         <button type="submit" id="tombol" class="${lama ? 'kedua' : ''}">Mulai chat</button>
         <div class="galat" id="galat"></div>
       </form>
-      <p class="catatan">Demi keamanan, jangan kirim nomor HP atau transfer ke rekening pribadi. Pembayaran hanya ke rekening resmi toko.</p>`
+      <p class="catatan">Demi keamanan, jangan kirim nomor HP atau transfer ke rekening pribadi. Transfer hanya ke rekening yang tertera di invoice resmi.</p>`
     document.getElementById('form').addEventListener('submit', kirim)
+    document.getElementById('gantiPilihan')?.addEventListener('click', e => { e.preventDefault(); d = ''; mulai() })
   }
 
   async function kirim(e) {

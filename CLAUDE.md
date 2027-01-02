@@ -91,6 +91,7 @@ Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kai
 
 ## Link chat dari WA toko (`mulai-chat.html`, `js/linkChat.js`) — Des 2026
 - Customer yang chat ke WA toko diarahkan lewat **Pesan Sambutan WA Business** (dipasang manual oleh toko — sistem tidak mengirim WA) ke `mulai-chat.html?d=<divisi>[&l=<lokasiId>]` → isi nama → Worker `POST /mulai-chat` membuat `consultations/{token}` {division, lokasiId, lokasiNama, sumber:'link-wa'} → redirect `chat.html?t=`. `GET /mulai-chat` = info divisi/lokasi (aktif saja). Anti-spam: isian jebakan `web`, nama tanpa nomor/link, maks 5 per jam per IP (`rate_mulai_chat/{hashIP}_{jam}`, hanya Worker). Token terakhir disimpan di localStorage → "Lanjutkan chat sebelumnya".
+- **Link chat umum** `mulai-chat.html` (tanpa `?d=`, mis. dari website): customer memilih kebutuhan dari daftar divisi aktif (Worker `GET /mulai-chat` tanpa `d`) atau "Belum tahu" = `d=umum` → konsultasi tanpa divisi → CS pusat (jalurChat). `?l=` tetap bisa ditambahkan.
 - Link & pesan sambutan: Kelola Divisi → 🔗 Link chat (WA pusat/divisi) dan Lokasi → 🔗 Link chat (cabang/titik, pilih divisi; menampilkan siapa penjawabnya via `jalurChat`).
 - Konsultasi dengan `lokasiId` ikut jalur cabang: Inbox (lokMap dari `lokasi/{id}`), push `/push-chat`, `chat_status`.
 

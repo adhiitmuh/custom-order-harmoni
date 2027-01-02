@@ -1176,6 +1176,14 @@ async function handleStartConsultation(request, env, token) {
 // Konsultasi dibuat dengan division + lokasiId → jalur balas & notifikasi mengikuti aturan jalur chat.
 async function cekLinkChat(d, l, env, token) {
   d = String(d || ''); l = String(l || '')
+  // 'umum' = customer belum tahu divisinya → konsultasi tanpa divisi, dibalas CS pusat (jalurChat)
+  if (d === 'umum') {
+    if (l && !/^[A-Za-z0-9_-]{1,80}$/.test(l)) return { err: 'Link tidak valid' }
+    const lk = l ? await firestoreGet(env.FIREBASE_PROJECT_ID, token, `lokasi/${l}`).catch(() => null) : null
+    const lok = lk?.fields ? parseFields(lk.fields) : null
+    if (l && (!lok || lok.aktif === false)) return { err: 'Lokasi tidak ditemukan atau sedang tidak aktif' }
+    return { d: '', l, div: { label: 'Harmoni', icon: '💬' }, lok }
+  }
   if (!/^[a-z0-9-]{2,40}$/.test(d)) return { err: 'Link tidak valid' }
   if (l && !/^[A-Za-z0-9_-]{1,80}$/.test(l)) return { err: 'Link tidak valid' }
   const pid = env.FIREBASE_PROJECT_ID
@@ -1188,9 +1196,17 @@ async function cekLinkChat(d, l, env, token) {
 }
 async function handleMulaiChatInfo(url, env) {
   const token = await getFirebaseToken(env)
+  // Tanpa ?d= : daftar divisi aktif untuk pilihan "Mau tanya soal apa?" (link chat umum)
+  if (!url.searchParams.get('d')) {
+    const semua = await firestoreListAll(env.FIREBASE_PROJECT_ID, token, 'divisions')
+    const divisi = Object.entries(semua).filter(([, v]) => v.aktif !== false)
+      .sort(([, a], [, b]) => (Number(a.orderIndex) || 99) - (Number(b.orderIndex) || 99))
+      .map(([key, v]) => ({ key, label: v.label || key, icon: v.icon || '' }))
+    return json({ ok: true, pilih: true, divisi })
+  }
   const c = await cekLinkChat(url.searchParams.get('d'), url.searchParams.get('l'), env, token)
   if (c.err) return json({ error: c.err }, 404)
-  return json({ ok: true, divisi: { key: c.d, label: c.div.label || c.d, icon: c.div.icon || '' }, lokasi: c.lok ? { nama: c.lok.nama || '' } : null })
+  return json({ ok: true, divisi: { key: c.d || 'umum', label: c.div.label || c.d, icon: c.div.icon || '' }, lokasi: c.lok ? { nama: c.lok.nama || '' } : null })
 }
 async function handleMulaiChat(request, env) {
   const body = await request.json().catch(() => null)
