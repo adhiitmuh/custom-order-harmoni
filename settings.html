@@ -41,7 +41,7 @@
         <div class="form-group" style="margin-bottom:0"><label>Telepon / WA usaha (utama / pusat)</label><input type="text" id="idTelepon" inputmode="tel" placeholder="08…"></div>
       </div>
       <div style="font-size:12px;font-weight:700;margin:14px 0 4px">Nomor WA per divisi <span style="font-weight:400;color:rgba(3,69,67,.55)">— invoice order divisi itu memakai nomor ini; kosong = nomor utama</span></div>
-      <div id="idTelDivisi" style="display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))"></div>
+      <div id="idTelDivisi" style="display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))"></div>
       <div style="font-size:12px;font-weight:700;margin:14px 0 4px">Alamat &amp; nomor per cabang / titik <span style="font-weight:400;color:rgba(3,69,67,.55)">— invoice order dari cabang itu memakai data ini; kosong = data di atas</span></div>
       <div id="idLokasi" style="display:grid;gap:8px"></div>
       <button type="button" class="btn btn-primary btn-sm" id="btnSimpanIdentitas" style="margin-top:10px">Simpan</button>
@@ -467,8 +467,8 @@
     Promise.all([muatIdentitas(), getDocs(collection(db, 'lokasi')).catch(() => ({ docs: [] }))]).then(([i, lS]) => {
       const esA = t => String(t || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
       const loks = lS.docs.map(d => ({ id: d.id, ...d.data() })).filter(l => l.aktif !== false && l.tipe !== 'pusat').sort((a, b) => String(a.nama).localeCompare(String(b.nama)))
-      document.getElementById('idLokasi').innerHTML = loks.length ? loks.map(l => `<div class="idLok" data-lok="${esA(l.id)}" style="display:grid;grid-template-columns:minmax(120px,1fr) 2fr 1fr;gap:6px;align-items:center;font-size:12px">
-        <span>📍 ${esA(l.nama)} <span style="color:rgba(3,69,67,.45)">(${esA(l.tipe || '')})</span></span>
+      document.getElementById('idLokasi').innerHTML = loks.length ? loks.map(l => `<div class="idLok" data-lok="${esA(l.id)}" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:center;font-size:12px;background:#fff;border:1px solid rgba(3,69,67,.1);border-radius:10px;padding:10px 12px">
+        <span style="font-weight:700;color:var(--green)">📍 ${esA(l.nama)} <span style="color:rgba(3,69,67,.45);font-weight:400">(${esA(l.tipe || '')})</span></span>
         <input type="text" class="idLokAlamat" placeholder="alamat cabang" value="${esA(i.lokasi?.[l.id]?.alamat)}" style="min-width:0">
         <input type="text" class="idLokTel" inputmode="tel" placeholder="nomor cabang" value="${esA(i.lokasi?.[l.id]?.telepon)}" style="min-width:0"></div>`).join('')
         : '<div style="font-size:12px;color:rgba(3,69,67,.5)">Belum ada cabang/titik aktif.</div>'
@@ -476,9 +476,10 @@
       document.getElementById('idBadan').value = i.namaBadan || ''
       document.getElementById('idAlamat').value = i.alamat || ''
       document.getElementById('idTelepon').value = i.telepon || ''
-      document.getElementById('idTelDivisi').innerHTML = DIVISIONS.map(d => `<label style="display:flex;align-items:center;gap:6px;font-size:12px">
-        <span style="min-width:96px">${DIVISION_META[d].icon} ${DIVISION_META[d].label}</span>
-        <input type="text" class="idTelDiv" data-div="${d}" inputmode="tel" placeholder="nomor utama" value="${String(i.teleponDivisi?.[d] || '').replace(/"/g, '&quot;')}" style="flex:1;min-width:0"></label>`).join('')
+      // Satu kotak per divisi: nama di atas, isian di bawah — rapi di laptop & HP
+      document.getElementById('idTelDivisi').innerHTML = DIVISIONS.map(d => `<label style="display:flex;flex-direction:column;gap:5px;background:#fff;border:1px solid rgba(3,69,67,.1);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:700;color:var(--green)">
+        <span style="line-height:1.3">${DIVISION_META[d].icon} ${esA(DIVISION_META[d].label)}</span>
+        <input type="text" class="idTelDiv" data-div="${d}" inputmode="tel" placeholder="${esA(i.telepon || 'nomor utama')}" value="${esA(i.teleponDivisi?.[d])}" style="width:100%;box-sizing:border-box;font-weight:400"></label>`).join('')
     })
     document.getElementById('btnSimpanIdentitas').onclick = async function () {
       const v = id => document.getElementById(id).value.trim()
