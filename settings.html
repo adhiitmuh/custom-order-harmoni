@@ -680,22 +680,30 @@
     const ctx = { info: paymentInfo, lokasi, pemilik }
     const e = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
     const rek = (paymentInfo.banks || []).filter(b => b.isActive !== false && b.bankName && b.accountNumber)
-    const opsi = (pilih, kosong) => `<option value="">${kosong}</option>` + rek.map(b => `<option value="${e(noR(b.accountNumber))}" ${noR(pilih) === noR(b.accountNumber) ? 'selected' : ''}>${e(b.bankName)} ${e(b.accountNumber)} · ${e(b.accountHolder)}</option>`).join('')
+    // Pemilih banyak rekening: label rekening terpilih (× hapus) + dropdown "+ tambah rekening"
+    const daftar = v => (Array.isArray(v) ? v : [v]).filter(Boolean).map(noR)
+    const namaRek = no => { const b = rek.find(x => noR(x.accountNumber) === no); return b ? `${b.bankName} ${b.accountNumber} · ${b.accountHolder}` : `${no} (tidak aktif)` }
+    const pemilih = (attr, nilai, kosong) => {
+      const pilih = daftar(nilai)
+      return `<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">${pilih.map(no => `<span style="display:inline-flex;align-items:center;gap:4px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:999px;padding:2px 4px 2px 9px;font-size:11.5px;white-space:nowrap">${e(namaRek(no))}<button type="button" ${attr} data-hapus="${e(no)}" title="Hapus" style="border:none;background:none;cursor:pointer;color:#b91c1c;font-size:13px;padding:0 4px">×</button></span>`).join('')}
+        ${pilih.length ? '' : `<span style="font-size:11.5px;color:${kosong.startsWith('⚠') ? '#b45309' : 'rgba(3,69,67,.5)'}">${e(kosong)}</span>`}
+        <select ${attr} data-tambah="1" style="font-size:11.5px;width:auto;max-width:190px;padding:3px 6px"><option value="">+ tambah rekening</option>${rek.filter(b => !pilih.includes(noR(b.accountNumber))).map(b => `<option value="${e(noR(b.accountNumber))}">${e(b.bankName)} ${e(b.accountNumber)} · ${e(b.accountHolder)}</option>`).join('')}</select></div>`
+    }
     const peta = paymentInfo.peta || {}, modalKe = paymentInfo.modalKe || {}
     const urut = [..._lokasiList].sort((a, b) => (a.tipe === 'pusat' ? 0 : 1) - (b.tipe === 'pusat' ? 0 : 1) || String(a.nama).localeCompare(String(b.nama)))
     const bagianModal = `<details style="border:1px solid rgba(124,58,237,.25);border-radius:10px;margin-bottom:10px;background:#faf5ff" ${DIVISIONS.some(d => !banksPemilikDivisi(paymentInfo, d).length) ? 'open' : ''}>
       <summary style="padding:10px 12px;cursor:pointer;font-weight:700;color:#7c3aed">👤 Modal dibayar ke rekening pemilik divisi</summary>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;padding:0 12px 12px">${DIVISIONS.map(d => {
-        const skrg = modalKe[d] || banksPemilikDivisi(paymentInfo, d)[0]?.accountNumber || ''
         return `<label style="font-size:12px;font-weight:700;display:flex;flex-direction:column;gap:4px">${DIVISION_META[d].icon} ${e(DIVISION_META[d].label)} <span style="font-weight:400;color:rgba(3,69,67,.5)">pemilik: ${e(pemilik[d] || '—')}</span>
-          <select data-modal="${d}" style="font-size:12px">${opsi(skrg, '⚠ pilih rekening')}</select></label>` }).join('')}</div></details>`
+          ${pemilih(`data-modal="${d}"`, banksPemilikDivisi(paymentInfo, d).map(b => noR(b.accountNumber)), '⚠ pilih rekening')}</label>` }).join('')}</div></details>`
     el.innerHTML = (rek.length ? '' : '<div style="color:#b45309;margin-bottom:8px">⚠ Tambahkan dulu rekening di daftar Rekening Bank di atas.</div>') + bagianModal + urut.map(l => {
       const p = peta[l.id] || {}, pakai = lokasiPakaiPeta(paymentInfo, l.id)
       let peringatan = 0
       const baris = DIVISIONS.map(d => {
         const ke = pemilik[d] || '—'
-        const b = banksCustomer(paymentInfo, { lokasiId: l.id, division: d }).find(x => x.accountNumber)
-        const tf = b ? penerima({ metode: 'transfer_' + String(b.bankName || '').toLowerCase(), rekeningNo: noR(b.accountNumber), lokasiId: l.id, division: d }, ctx).nama : null
+        const bs = banksCustomer(paymentInfo, { lokasiId: l.id, division: d }).filter(x => x.accountNumber), b = bs[0]
+        // Rekening bisa banyak (beda pemilik) → kewajiban dihitung per pemilik rekening
+        const tfSemua = [...new Set(bs.map(x => penerima({ metode: 'transfer_' + String(x.bankName || '').toLowerCase(), rekeningNo: noR(x.accountNumber), lokasiId: l.id, division: d }, ctx).nama))]
         const tunai = penerima({ metode: 'cash', lokasiId: l.id, division: d }, ctx).nama
         const adaTujuan = banksPemilikDivisi(paymentInfo, d).length > 0
         const sel = (dari) => normNama(dari) === normNama(ke) ? '<span style="color:#059669">✓ langsung ke pemilik divisi</span>'
@@ -703,30 +711,32 @@
         if (!b) peringatan++
         return `<tr style="border-top:1px solid rgba(3,69,67,.07)">
           <td style="padding:6px 8px;white-space:nowrap">${DIVISION_META[d].icon} ${e(DIVISION_META[d].label)}<div style="font-size:11px;color:rgba(3,69,67,.5)">pemilik: ${e(ke)}</div></td>
-          <td style="padding:6px 8px"><select data-lok="${e(l.id)}" data-div="${d}" style="font-size:12px;max-width:260px">${opsi(p[d], p._ ? '↳ ikut rekening lokasi' : (pakai ? '⚠ belum ada — pilih' : (b ? '(cara lama) ' + e(b.bankName + ' · ' + b.accountHolder) : '⚠ belum ada — pilih')))}</select></td>
-          <td style="padding:6px 8px">${b ? sel(tf) : '—'}</td>
+          <td style="padding:6px 8px">${pemilih(`data-lok="${e(l.id)}" data-div="${d}"`, p[d], daftar(p._).length ? '↳ ikut rekening lokasi' : (pakai ? '⚠ belum ada — pilih' : (b ? '(cara lama) ' + b.bankName + ' · ' + b.accountHolder : '⚠ belum ada — pilih')))}</td>
+          <td style="padding:6px 8px">${b ? tfSemua.map(sel).join('<br>') : '—'}</td>
           <td style="padding:6px 8px">${sel(tunai)}</td></tr>`
       }).join('')
       const pemilikLok = l.tipe === 'pusat' ? 'Pusat — tunai diarahkan ke divisinya' : (l.pemilikNama || (l.divisiPemilik ? pemilik[l.divisiPemilik] : '') || '⚠ pemilik cabang belum dipilih (Lokasi Harmoni)')
       return `<details style="border:1px solid rgba(3,69,67,.1);border-radius:10px;margin-bottom:8px;background:#fff" ${peringatan ? 'open' : ''}>
         <summary style="padding:10px 12px;cursor:pointer;font-weight:700;color:var(--green)">${l.tipe === 'pusat' ? '🏢' : l.tipe === 'cabang' ? '🏪' : '📍'} ${e(l.nama)} <span style="font-weight:400;color:rgba(3,69,67,.55)">· ${e(pemilikLok)}</span>${peringatan ? ` <span style="color:#b45309">· ⚠ ${peringatan} divisi belum ada rekening</span>` : ' <span style="color:#059669">· ✓ lengkap</span>'}</summary>
         <div style="padding:0 12px 8px;font-size:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>Rekening lokasi ini (semua divisi):</b>
-          <select data-lok="${e(l.id)}" data-div="_" style="font-size:12px;max-width:320px">${opsi(p._, l.tipe === 'pusat' ? '— tidak ada (tiap divisi dipilih sendiri) —' : '⚠ pilih rekening pemilik cabang')}</select></div>
+          ${pemilih(`data-lok="${e(l.id)}" data-div="_"`, p._, l.tipe === 'pusat' ? '— tidak ada (tiap divisi dipilih sendiri) —' : '⚠ pilih rekening pemilik cabang')}</div>
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:680px">
           <thead><tr style="text-align:left;font-size:10px;color:rgba(3,69,67,.5);text-transform:uppercase;letter-spacing:.04em"><th style="padding:6px 8px">Divisi</th><th style="padding:6px 8px">Customer transfer ke</th><th style="padding:6px 8px">Transfer → kewajiban modal</th><th style="padding:6px 8px">Bayar tunai → kewajiban modal</th></tr></thead>
           <tbody>${baris}</tbody></table></div></details>`
     }).join('') + '<p style="font-size:11px;color:rgba(3,69,67,.5);margin-top:6px">Pilihan tersimpan otomatis. Modal = jumlah dibayar × (harga modal ÷ harga jual); order "milik pemilik divisi" diteruskan seluruhnya. Nama pemilik divisi: Kewajiban Pemilik → 👤 Atur pemilik divisi.</p>'
-    el.querySelectorAll('select[data-lok]').forEach(x => x.onchange = async () => {
-      const peta = paymentInfo.peta = { ...(paymentInfo.peta || {}) }
-      const p = peta[x.dataset.lok] = { ...(peta[x.dataset.lok] || {}) }
-      if (x.value) p[x.dataset.div] = x.value; else delete p[x.dataset.div]
+    // Tambah / hapus satu rekening dari daftar (lokasi, lokasi×divisi, atau tujuan modal)
+    const ubah = async (x, no, tambah) => {
+      let wadah, kunci
+      if (x.dataset.modal) { wadah = paymentInfo.modalKe = { ...(paymentInfo.modalKe || {}) }; kunci = x.dataset.modal }
+      else { const peta = paymentInfo.peta = { ...(paymentInfo.peta || {}) }; wadah = peta[x.dataset.lok] = { ...(peta[x.dataset.lok] || {}) }; kunci = x.dataset.div }
+      // Tujuan modal dari pengaturan lama ikut terbawa saat pertama diubah di peta
+      const awal = x.dataset.modal && !wadah[kunci] ? banksPemilikDivisi(paymentInfo, kunci).map(b => noR(b.accountNumber)) : daftar(wadah[kunci])
+      const baru = tambah ? [...new Set([...awal, no])] : awal.filter(v => v !== no)
+      if (baru.length) wadah[kunci] = baru; else delete wadah[kunci]
       await simpanPeta()
-    })
-    el.querySelectorAll('select[data-modal]').forEach(x => x.onchange = async () => {
-      const m = paymentInfo.modalKe = { ...(paymentInfo.modalKe || {}) }
-      if (x.value) m[x.dataset.modal] = x.value; else delete m[x.dataset.modal]
-      await simpanPeta()
-    })
+    }
+    el.querySelectorAll('select[data-tambah]').forEach(x => x.onchange = () => { if (x.value) ubah(x, x.value, true) })
+    el.querySelectorAll('button[data-hapus]').forEach(x => x.onclick = () => ubah(x, x.dataset.hapus, false))
   }
   // Simpan peta (field peta & modalKe saja; setDoc merge tidak menghapus key di dalam map, jadi map ditulis utuh)
   async function simpanPeta() {
