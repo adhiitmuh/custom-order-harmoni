@@ -48,8 +48,15 @@ export const ubahKontakOrder = (orderId, kontak, nama) => { _peta = null; return
 // Owner: pindahkan nomor order lama (dipanggil ulang sampai selesai)
 export const migrasiKontak = () => { _peta = null; return panggil('/pelanggan/migrasi', {}) }
 
-// Produksi tidak perlu tahu siapa pembelinya: tampilkan nomor order sebagai ganti nama (hanya tampilan)
-export const namaUntuk = (o, profile, pengganti) => profile?.role === 'production' ? (pengganti ?? (o.orderNumber || 'Pelanggan')) : (o.customerName || '')
+// Label kerja untuk produksi (nama customer tetap tampil; yang dikunci hanya nomornya):
+// kode pendek + ringkasan barang + tenggat, supaya order yang barangnya mirip mudah dibedakan.
+export const kodePendek = n => { const m = /^HRM-([A-Z]+)-\d{4}-(\d+)$/.exec(String(n || '')); return m ? `${m[1]}-${m[2]}` : String(n || '') }
+export function labelKerja(o) {
+  const items = (o.orderItems || []).filter(i => i.name)
+  const barang = items.slice(0, 2).map(i => `${i.name}${i.varian ? ' ' + i.varian : ''}${i.qty ? ' ×' + i.qty : ''}`).join(', ') + (items.length > 2 ? ` +${items.length - 2}` : '')
+  const tenggat = o.dueDate ? '⏰ ' + new Date(o.dueDate + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''
+  return [kodePendek(o.orderNumber), barang, tenggat].filter(Boolean).join(' · ')
+}
 
 // Nomor HP yang ditulis di isi chat (mis. customer mengetik nomornya) disamarkan untuk selain Owner — tampilan saja
 const RE_HP = /(?:\+?62|\b0)[\s.-]?8(?:[\s.-]?\d){7,12}/g

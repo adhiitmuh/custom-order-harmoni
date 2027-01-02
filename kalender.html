@@ -82,7 +82,7 @@
   const escH = t => String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
   import { db } from './js/config.js'
   import { requireAuth, dataAuthReady, canSeeOrder, ordersQuery } from './js/auth.js'
-  import { namaUntuk } from './js/kontak.js?v=20270102b'
+  import { kodePendek, labelKerja } from './js/kontak.js?v=20270102c'
   import { collection, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISION_META, DIVISIONS, STATUS_LABEL, STATUS_CLASS, fmtCurrency, daysDiff } from './js/utils.js'
 
@@ -193,8 +193,8 @@
         const chipClass = isDone ? 'chip-done' : dLeft < 0 ? 'chip-late' : dLeft <= 2 ? 'chip-urgent' : 'chip-ok'
         const meta = DIVISION_META[o.division]||{}
         const unreadInternal = (o.internalChatCount||0) - (o.lastReadInternalChatCount?.[profile?.id]||0)
-        html += `<a href="order.html?id=${o.id}" class="order-chip ${chipClass}" title="${escH(namaUntuk(o, profile))} · ${STATUS_LABEL[o.status]}">
-          ${meta.icon} ${escH(namaUntuk(o, profile))}${unreadInternal > 0 ? ` <span style="background:#7c3aed;color:white;font-size:9px;font-weight:700;padding:1px 5px;border-radius:999px">🔒 ${unreadInternal}</span>` : ''}
+        html += `<a href="order.html?id=${o.id}" class="order-chip ${chipClass}" title="${escH(o.customerName)} · ${escH(labelKerja(o))} · ${STATUS_LABEL[o.status]}">
+          ${meta.icon} ${profile?.role === 'production' ? escH(kodePendek(o.orderNumber)) + ' ' : ''}${escH(o.customerName)}${unreadInternal > 0 ? ` <span style="background:#7c3aed;color:white;font-size:9px;font-weight:700;padding:1px 5px;border-radius:999px">🔒 ${unreadInternal}</span>` : ''}
         </a>`
       }
       if (dayOrders.length > 3) html += `<span class="more-chip">+${dayOrders.length-3} lagi</span>`
@@ -236,7 +236,7 @@
       return `<a href="order.html?id=${o.id}" style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;border:1px solid ${urgent?'rgba(239,68,68,.2)':'rgba(3,69,67,.07)'};margin-bottom:8px;text-decoration:none;background:${urgent?'#fff5f5':''}">
         <span style="font-size:22px">${meta.icon||'📦'}</span>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:14px;color:var(--black)">${escH(namaUntuk(o, profile))}</div>
+          <div style="font-weight:700;font-size:14px;color:var(--black)">${escH(o.customerName)}</div>${profile?.role === 'production' ? `<div style="font-size:11px;color:rgba(3,69,67,.6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escH(labelKerja(o))}</div>` : ''}
           <div style="display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap">
             <span class="mono" style="font-size:10px;color:rgba(3,69,67,.4)">${o.orderNumber}</span>
             <span class="badge ${STATUS_CLASS[o.status]}">${STATUS_LABEL[o.status]}</span>
