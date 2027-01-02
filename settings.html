@@ -454,6 +454,7 @@
     catch (e) { alert('Gagal: ' + e.message) } finally { btn.disabled = false }
   }
 
+  let _identitasBerubah = false
   requireAuth((profile) => {
     if (profile.role !== 'owner') {
       document.querySelector('.main').innerHTML = `
@@ -476,11 +477,19 @@
       document.getElementById('idBadan').value = i.namaBadan || ''
       document.getElementById('idAlamat').value = i.alamat || ''
       document.getElementById('idTelepon').value = i.telepon || ''
+      // Keterangan kapan terakhir disimpan + peringatan bila ada isian yang belum disimpan
+      const hasil = document.getElementById('hasilIdentitas')
+      if (i.diubahAt?.toDate) { hasil.textContent = `Terakhir disimpan ${i.diubahAt.toDate().toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${i.diubahOleh ? ' oleh ' + i.diubahOleh : ''}`; hasil.style.color = 'rgba(3,69,67,.55)' }
+      document.querySelector('#btnSimpanIdentitas').closest('.card').addEventListener('input', () => {
+        _identitasBerubah = true
+        hasil.textContent = '⚠ Ada perubahan yang belum disimpan — tekan Simpan'; hasil.style.color = '#b45309'
+      })
       // Satu kotak per divisi: nama di atas, isian di bawah — rapi di laptop & HP
       document.getElementById('idTelDivisi').innerHTML = DIVISIONS.map(d => `<label style="display:flex;flex-direction:column;gap:5px;background:#fff;border:1px solid rgba(3,69,67,.1);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:700;color:var(--green)">
         <span style="line-height:1.3">${DIVISION_META[d].icon} ${esA(DIVISION_META[d].label)}</span>
         <input type="text" class="idTelDiv" data-div="${d}" inputmode="tel" placeholder="${esA(i.telepon || 'nomor utama')}" value="${esA(i.teleponDivisi?.[d])}" style="width:100%;box-sizing:border-box;font-weight:400"></label>`).join('')
     })
+    window.addEventListener('beforeunload', e => { if (_identitasBerubah) { e.preventDefault(); e.returnValue = '' } })
     document.getElementById('btnSimpanIdentitas').onclick = async function () {
       const v = id => document.getElementById(id).value.trim()
       const el = document.getElementById('hasilIdentitas')
@@ -489,8 +498,10 @@
       try {
         const teleponDivisi = Object.fromEntries([...document.querySelectorAll('.idTelDiv')].map(x => [x.dataset.div, x.value.trim()]).filter(([, n]) => n))
         const lokasi = Object.fromEntries([...document.querySelectorAll('.idLok')].map(r => [r.dataset.lok, { alamat: r.querySelector('.idLokAlamat').value.trim(), telepon: r.querySelector('.idLokTel').value.trim() }]).filter(([, x]) => x.alamat || x.telepon))
-        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), teleponDivisi, lokasi, diubahAt: Timestamp.now() })
-        el.textContent = '✓ Tersimpan'
+        await setDoc(doc(db, 'settings', 'identitas_usaha'), { namaMerek: v('idMerek'), namaBadan: v('idBadan'), alamat: v('idAlamat'), telepon: v('idTelepon'), teleponDivisi, lokasi, diubahAt: Timestamp.now(), diubahOleh: profile.name || '' })
+        _identitasBerubah = false
+        el.textContent = '✓ Tersimpan ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        el.style.color = '#059669'
       } catch (e) { el.textContent = '❌ ' + e.message }
       this.disabled = false
     }
