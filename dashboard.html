@@ -198,6 +198,11 @@
     const pendingPromo  = orders.filter(o => o.priceApprovalStatus==='pending' && o.priceApprovalTier==='promo')
     const pendingAdmin  = orders.filter(o => o.priceApprovalStatus==='pending' && o.priceApprovalTier==='admin')
     const pendingModal  = orders.filter(o => o.modalApprovalStatus==='pending')
+    // Order yang sedang dikerjakan tapi > 3 hari tanpa update progres (foto wajib tiap update)
+    const tsMs = v => v?.toMillis ? v.toMillis() : v?.seconds ? v.seconds * 1000 : (v ? new Date(v).getTime() : 0)
+    const basiProgres = orders.filter(o => ['in-progress', 'quality-check'].includes(o.status) && !o.marketplace)
+      .map(o => ({ o, hari: Math.floor((Date.now() - (tsMs(o.lastProgressAt) || tsMs(o.statusChangedAt) || tsMs(o.createdAt))) / 864e5) }))
+      .filter(x => x.hari >= 3).sort((a, b) => b.hari - a.hari)
     const unpaid = orders.filter(o => (o.totalPrice||0) > 0 && (o.depositPaid||0) < (o.totalPrice||0) && o.status !== 'cancelled')
 
     // Omzet bulan ini
@@ -247,6 +252,12 @@
           <div><div style="font-weight:700;font-size:14px;color:#c2410c">⏳ ${pendingModal.length} order menunggu approval Harga Modal</div>
           <div style="font-size:12px;color:rgba(3,69,67,.5);margin-top:2px">Data entry sudah mengajukan — perlu disetujui Owner</div></div>
           <a href="orders.html" class="btn btn-sm" style="background:#c2410c;color:white;border:none;flex-shrink:0">Lihat</a>
+        </div>` : '',
+      basiProgres.length ? `
+        <div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:12px;padding:14px 18px;margin-bottom:12px">
+          <div style="font-weight:700;font-size:14px;color:#1d4ed8">📷 ${basiProgres.length} order belum di-update progresnya lebih dari 3 hari</div>
+          <div style="font-size:12px;color:rgba(3,69,67,.55);margin:2px 0 8px">Pelanggan memantau pesanan lewat foto progres — update dengan foto terbaru.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">${basiProgres.slice(0, 8).map(x => `<a href="order.html?id=${encodeURIComponent(x.o.id)}" class="btn btn-ghost btn-sm" style="font-size:11px">${escH(x.o.orderNumber || '')} · ${x.hari} hari</a>`).join('')}${basiProgres.length > 8 ? `<span style="font-size:11px;color:rgba(3,69,67,.5);align-self:center">+${basiProgres.length - 8} lagi</span>` : ''}</div>
         </div>` : '',
     ].filter(Boolean).join('')
     if (alertHtml) {

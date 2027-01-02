@@ -731,8 +731,8 @@
           <!-- Progress -->
           <div class="card" style="margin-bottom:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-              <h2 style="font-size:14px;font-weight:700">Progress</h2>
-              ${canUpdateProgress ? `<button onclick="toggleProgressForm()" class="btn btn-ghost btn-sm" id="progressToggleBtn">+ Update Progress</button>` : ''}
+              <h2 style="font-size:14px;font-weight:700">Progres</h2>
+              ${canUpdateProgress ? `<button onclick="toggleProgressForm()" class="btn btn-ghost btn-sm" id="progressToggleBtn">+ Update Progres</button>` : ''}
             </div>
             <div style="margin-bottom:14px">
               <div style="display:flex;justify-content:space-between;font-size:11px;color:rgba(3,69,67,.5);margin-bottom:4px">
@@ -770,7 +770,7 @@
                 style="width:100%;accent-color:var(--green);margin-bottom:10px">
               <textarea id="progressNote" placeholder="Keterangan update progress…" rows="2" style="margin-bottom:8px"></textarea>
               <div style="margin-bottom:10px">
-                <label style="font-size:11px;font-weight:600;color:rgba(3,69,67,.5);display:block;margin-bottom:4px">📸 Foto Progress (opsional)</label>
+                <label style="font-size:11px;font-weight:600;color:rgba(3,69,67,.5);display:block;margin-bottom:4px">📸 Foto Progres <span style="color:#ef4444">* wajib</span> — foto hasil kerja terbaru (pelanggan melihat foto ini)</label>
                 <input type="file" id="progressFiles" data-tf-tambah="1" multiple accept="image/*" onchange="previewProgressFiles(this)"
                   style="font-size:12px;width:100%;border:1.5px dashed rgba(3,69,67,.2);padding:8px;border-radius:8px;background:white;cursor:pointer">
                 <div id="progressFilePreview" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div>
@@ -805,7 +805,7 @@
                     <div id="pf-${u.id}" style="display:none;background:var(--beige-soft);border-radius:8px;padding:10px;border:1px solid rgba(3,69,67,.1)">
                       <div style="margin-bottom:8px">
                         <div style="display:flex;justify-content:space-between;font-size:11px;color:rgba(3,69,67,.5);margin-bottom:3px">
-                          <span>Progress</span><span id="ppct-${u.id}" style="font-weight:700;color:var(--green)">${u.percentage}%</span>
+                          <span>Progres</span><span id="ppct-${u.id}" style="font-weight:700;color:var(--green)">${u.percentage}%</span>
                         </div>
                         <input type="range" id="prange-${u.id}" min="0" max="100" step="5" value="${u.percentage}"
                           oninput="document.getElementById('ppct-${u.id}').textContent=this.value+'%'"
@@ -1955,7 +1955,9 @@
   window.saveProgress = async function() {
     const note = document.getElementById('progressNote').value.trim()
     const pct = Number(document.getElementById('progressRange').value)
-    if (!note) return
+    if (!note) { alert('Isi keterangan progres dulu'); return }
+    // Setiap update progres wajib foto — pelanggan memantau pesanannya lewat foto ini (dijanjikan di website)
+    if (!(document.getElementById('progressFiles')?.files || []).length) { alert('Foto progres wajib — foto hasil kerja terbaru (pelanggan melihat foto ini di link pesanannya)'); return }
     const btn = document.getElementById('saveProgressBtn')
     btn.disabled = true; btn.textContent = 'Menyimpan…'
     try {
@@ -1984,6 +1986,7 @@
       const statusBaru = !bolehMaju ? order.status : pct===100 ? 'done' : (pct>0 && order.status==='pending' ? 'in-progress' : order.status)
       await updateDoc(doc(db,'orders',orderId), {
         progressPercentage: pct,
+        lastProgressAt: now,   // dipakai pengingat "belum update progres" di Dashboard
         status: statusBaru,
         ...(statusBaru !== order.status ? { statusChangedBy: profile.name, statusChangedAt: now } : {}),
         ...(statusBaru === 'done' && !order.selesaiAt ? { selesaiAt: now } : {}),

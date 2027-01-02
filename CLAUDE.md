@@ -76,6 +76,10 @@ Uang: tagihan (follow up belum lunas), laporan-harian, kas-cabang (Tutup Kasir),
 Master: knowledge (daftar harga & product knowledge), divisi, lokasi, supplier, users, settings.
 Publik (tanpa login staf): chat.html (customer), supplier-view.html, katalog-kain.html (katalog kain YH tanpa stok, cari warna dari foto `?foto=1`, pilih warna → WA).
 
+## Progres
+- Update progres (order.html `saveProgress`) **wajib foto** + keterangan; foto ikut ke chat customer (`type:'progress'`). Menulis `orders.lastProgressAt`. Dashboard: order `in-progress`/`quality-check` (bukan marketplace) > 3 hari tanpa update (`lastProgressAt` → `statusChangedAt` → `createdAt`) ditampilkan sebagai pengingat. Progres dari YH (Worker `/yh/progress`) tidak mengisi `lastProgressAt` — tetap perlu update berfoto di Custom Order.
+- Ejaan tampilan: "progres" (baku), bukan "progress".
+
 ## Notifikasi push (gratis, bukan WA)
 - FCM web push. `js/push.js` (panel di sidebar `#pushSlot`: Aktifkan/Tes/Matikan; token disegarkan maks 1×/hari). `sw.js` menangani `push` + `notificationclick` (buka `order.html?id=…#chat` / inbox). `manifest.json` (wajib untuk iPhone: Tambah ke Layar Utama).
 - Token perangkat **hanya ditulis Worker** (`/push-register`, `/push-unregister`, `/push-test`) ke `push_tokens/{sha256}`; role/divisi/lokasi diambil dari Portal (tidak bisa dipalsukan). Tanpa rules = tertutup untuk browser.
