@@ -11,8 +11,8 @@ export function pemilikPerDivisi(divisions, info, simpanan = {}) {
   return pemilik
 }
 
-// Siapa pemilik uang yang diterima pembayaran ini
-function penerima(p, { info, lokasi, pemilik }) {
+// Siapa pemilik uang yang diterima pembayaran ini (dipakai juga Peta Pembayaran di Pengaturan)
+export function penerima(p, { info, lokasi, pemilik }) {
   const semuaPemilik = [...new Set(Object.values(pemilik))]
   const cocokkan = nama => semuaPemilik.find(x => normNama(x) === normNama(nama)) || nama
   if (p.rekeningNo && String(p.metode || '').startsWith('transfer')) {
@@ -23,9 +23,9 @@ function penerima(p, { info, lokasi, pemilik }) {
     const q = (info.qris || []).find(q => q.nama && q.nama === p.rekeningNo)
     if (q?.atasNama) return { nama: cocokkan(q.atasNama), lewat: labelRekening(p) }
   }
-  // Tunai / tanpa nomor rekening: milik pemilik lokasi; HQ (tanpa pemilik) → pemilik divisi order itu
+  // Tunai / tanpa nomor rekening: milik pemilik cabang; di pusat customer diarahkan ke divisinya → pemilik divisi order itu
   const l = lokasi[p.lokasiId]
-  if (l?.divisiPemilik) return { nama: pemilik[l.divisiPemilik], lewat: `${labelRekening(p)} · ${l.nama}` }
+  if (l?.divisiPemilik && l.tipe !== 'pusat') return { nama: pemilik[l.divisiPemilik], lewat: `${labelRekening(p)} · ${l.nama}` }
   return { nama: pemilik[p.division] || 'Adi', lewat: `${labelRekening(p)} · ${l?.nama || 'HQ'}` }
 }
 

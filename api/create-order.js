@@ -1,4 +1,4 @@
-// Cloudflare Worker — Harmoni WA Bot API + Deadline Reminder
+// Cloudflare Worker — Harmoni WA Bot API + Deadline Reminder (kewajiban: js/kewajiban.js)
 // Deploy: cd api && npx wrangler deploy
 //
 // Env vars (set via: npx wrangler secret put <NAME>):

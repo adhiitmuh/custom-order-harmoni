@@ -102,11 +102,11 @@
     </div>
 
     <div class="form-group">
-      <label>Pemilik Lokasi (Divisi)</label>
+      <label>Pemilik cabang</label>
       <select id="fDivisiPemilik">
         <option value="">— Pusat / Owner —</option>
       </select>
-      <p class="form-hint">Divisi mana yang memiliki lokasi ini? Dipakai untuk menandai kewajiban internal vs eksternal di laporan.</p>
+      <p class="form-hint">Orang yang memiliki lokasi ini. Uang yang diterima di sini (tunai &amp; rekeningnya) miliknya; modal order divisi orang lain diteruskan ke pemilik divisi (Kewajiban Pemilik). Pusat: biarkan "Pusat / Owner".</p>
     </div>
 
     <div class="form-group" id="komisiWrap" style="display:none">
@@ -132,15 +132,37 @@
 
   let lokasiList = []
 
-  function populateDivisiPemilik() {
+  // Pilihan pemilik per ORANG (nama pemilik di Kelola Divisi). Nilai yang disimpan tetap salah satu divisinya
+  // (divisiPemilik — dipakai jalur chat, Kas Cabang & laporan), ditambah pemilikNama untuk tampilan.
+  let _divPemilik = {}   // key divisi → nama pemilik
+  const normNm = s => String(s || '').replace(/\s*\(owner\)/i, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim()
+  async function populateDivisiPemilik() {
     const sel = document.getElementById('fDivisiPemilik')
     if (sel.options.length > 1) return
-    DIVISIONS.forEach(d => {
+    const divs = await getActiveDivisions().catch(() => [])
+    _divPemilik = Object.fromEntries(divs.map(d => [d.key, d.pemilik || '']))
+    const perOrang = new Map()
+    divs.forEach(d => { const k = normNm(d.pemilik); if (!k) return; const g = perOrang.get(k) || { nama: String(d.pemilik).replace(/\s*\(owner\)/i, ''), divs: [] }; g.divs.push(d); perOrang.set(k, g) })
+    ;[...perOrang.values()].sort((a, b) => a.nama.localeCompare(b.nama)).forEach(g => {
       const opt = document.createElement('option')
-      opt.value = d
-      opt.textContent = `${DIVISION_META[d].icon} ${DIVISION_META[d].label}`
+      opt.value = g.divs[0].key
+      opt.dataset.nama = g.nama
+      opt.textContent = `👤 ${g.nama} — ${g.divs.map(d => d.label || d.key).join(', ')}`
       sel.appendChild(opt)
     })
+    // Divisi yang nama pemiliknya belum diisi di Kelola Divisi tetap bisa dipilih
+    divs.filter(d => !normNm(d.pemilik)).forEach(d => {
+      const opt = document.createElement('option')
+      opt.value = d.key
+      opt.textContent = `${d.icon || ''} ${d.label || d.key} (nama pemilik belum diisi di Kelola Divisi)`
+      sel.appendChild(opt)
+    })
+  }
+  // divisiPemilik lama (divisi mana pun milik orang itu) → opsi orang tersebut
+  function opsiPemilikDari(divKey) {
+    const nm = normNm(_divPemilik[divKey])
+    const opt = [...document.getElementById('fDivisiPemilik').options].find(o => o.value && normNm(o.dataset.nama) === nm)
+    return opt ? opt.value : (divKey || '')
   }
 
   requireAuth((profile) => {
@@ -151,10 +173,11 @@
     loadLokasi()
   })
 
+  const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   async function loadLokasi() {
-    populateDivisiPemilik()
     try {
       await dataAuthReady
+      await populateDivisiPemilik()
       const snap = await getDocs(query(collection(db, 'lokasi'), orderBy('createdAt', 'asc')))
       lokasiList = snap.docs.map(d => ({ id: d.id, ...d.data() }))
       render()
@@ -191,7 +214,7 @@
             ${l.kota?`<span>📌 ${l.kota}</span>`:''}
             ${l.pj?`<span>👤 ${l.pj}</span>`:''}
             ${l.tipe==='titik'&&l.komisiPersen!=null?`<span>💰 Komisi ${l.komisiPersen}%</span>`:''}
-            ${l.divisiPemilik ? `<span style="color:var(--green);font-weight:600">${DIVISION_META[l.divisiPemilik]?.icon||''} Milik: ${DIVISION_META[l.divisiPemilik]?.label||l.divisiPemilik}</span>` : `<span style="color:rgba(3,69,67,.35)">Milik: Pusat/Owner</span>`}
+            ${l.divisiPemilik ? `<span style="color:var(--green);font-weight:600">👤 Milik: ${esc(l.pemilikNama || _divPemilik[l.divisiPemilik] || DIVISION_META[l.divisiPemilik]?.label || l.divisiPemilik)}</span>` : `<span style="color:rgba(3,69,67,.35)">Milik: Pusat/Owner</span>`}
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-shrink:0">
@@ -254,7 +277,7 @@
     document.getElementById('fTipe').value = l.tipe || ''
     document.getElementById('fKota').value = l.kota || ''
     document.getElementById('fPJ').value = l.pj || ''
-    document.getElementById('fDivisiPemilik').value = l.divisiPemilik || ''
+    document.getElementById('fDivisiPemilik').value = l.divisiPemilik ? opsiPemilikDari(l.divisiPemilik) : ''
     document.getElementById('fKomisi').value = l.komisiPersen ?? 15
     document.getElementById('komisiWrap').style.display = l.tipe === 'titik' ? '' : 'none'
     document.getElementById('formAlert').style.display = 'none'
@@ -280,6 +303,7 @@
         kota: document.getElementById('fKota').value.trim() || '',
         pj: document.getElementById('fPJ').value.trim() || '',
         divisiPemilik: document.getElementById('fDivisiPemilik').value || '',
+        pemilikNama: document.getElementById('fDivisiPemilik').selectedOptions[0]?.dataset.nama || '',
         komisiPersen: tipe === 'titik' ? (Number(document.getElementById('fKomisi').value) || 15) : null,
         aktif: true,
       }
