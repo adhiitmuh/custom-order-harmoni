@@ -322,6 +322,11 @@
     const uploadEl = document.getElementById('uploadProgress')
     const photoInput = document.getElementById('progressPhotos')
 
+    if (notes && hasContactInfo(notes)) {
+      errEl.textContent = '⚠ Catatan mengandung nomor HP, kontak, atau link — tidak boleh dikirim.'
+      errEl.style.display = ''
+      return
+    }
     btn.disabled = true
     btn.textContent = 'Mengirim…'
     succ.style.display = 'none'
@@ -454,7 +459,8 @@
       const bg     = isSupplier ? '#034543' : 'white'
       const color  = isSupplier ? '#FFFBD5' : '#1a1a1a'
       const radius = isSupplier ? '12px 12px 2px 12px' : '12px 12px 12px 2px'
-      const name   = isSupplier ? `📦 ${m.senderName}` : `💬 Tim Harmoni`
+      // Nama admin tampil supaya jelas siapa yang membalas (staf tetap tidak bisa dikontak di luar platform)
+      const name   = isSupplier ? `📦 ${aman(m.senderName)}` : `💬 Tim Harmoni${m.senderName && m.senderName !== 'Tim Harmoni' ? ' — ' + aman(m.senderName) : ''}`
       const editedTag = m.edited ? ' · <span style="opacity:.5">diedit</span>' : ''
       const imgHtml = m.imageUrl
         ? `<a href="${m.imageUrl}" target="_blank"><img src="${m.imageUrl}" style="max-width:200px;max-height:160px;border-radius:8px;display:block;${m.text?'margin-bottom:6px':''}"></a>`

@@ -1956,6 +1956,8 @@
     const note = document.getElementById('progressNote').value.trim()
     const pct = Number(document.getElementById('progressRange').value)
     if (!note) { alert('Isi keterangan progres dulu'); return }
+    // Catatan progres tampil di chat customer → nomor HP/kontak diblokir (sama dengan chat)
+    if (hasContactInfo(note)) { alert('⚠ Keterangan progres mengandung nomor HP / kontak / link — hapus dulu. Catatan ini dilihat customer.'); return }
     // Setiap update progres wajib foto — pelanggan memantau pesanannya lewat foto ini (dijanjikan di website)
     if (!(document.getElementById('progressFiles')?.files || []).length) { alert('Foto progres wajib — foto hasil kerja terbaru (pelanggan melihat foto ini di link pesanannya)'); return }
     const btn = document.getElementById('saveProgressBtn')
@@ -2021,6 +2023,7 @@
 
   window.saveEditProgress = async function(uid) {
     const note = document.getElementById(`pnote-${uid}`).value.trim()
+    if (note && hasContactInfo(note)) { alert('⚠ Keterangan progres mengandung nomor HP / kontak / link — hapus dulu.'); return }
     const pct  = Number(document.getElementById(`prange-${uid}`).value)
     if (!note) return
     const btn = event?.target
