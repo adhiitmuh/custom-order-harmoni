@@ -83,7 +83,9 @@
           <label>Atas Nama <span class="req">*</span></label>
           <input type="text" id="bankHolder" placeholder="Nama pemilik rekening">
         </div>
-        <div class="form-group" style="margin-bottom:12px">
+        <details id="bankLama" style="margin-bottom:12px;border:1px dashed rgba(3,69,67,.2);border-radius:8px;padding:8px 10px">
+        <summary style="font-size:12px;cursor:pointer;color:rgba(3,69,67,.6)">Pengaturan lama (tidak perlu — atur rekening per lokasi &amp; divisi di 🗺️ Peta pembayaran)</summary>
+        <div class="form-group" style="margin-bottom:12px;margin-top:8px">
           <label>Dipakai untuk</label>
           <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-top:8px">
             <input type="checkbox" id="bankCustomer" checked onchange="toggleBankTujuan()" style="width:16px;height:16px;accent-color:var(--green)">
@@ -115,6 +117,7 @@
           </div>
           <p class="form-hint">Dipakai di Laporan → Kewajiban ke Divisi sebagai rekening tujuan transfer modal</p>
         </div>
+        </details>
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
           <input type="checkbox" id="bankActive" checked style="width:16px;height:16px;accent-color:var(--green)">
           <label for="bankActive" style="font-size:13px;cursor:pointer">Aktif (tampil di invoice dan pilihan pembayaran)</label>
@@ -309,9 +312,9 @@
   import { requireAuth } from './js/auth.js'
   import { migrasiKontak } from './js/kontak.js?v=20270102c'
   import { muatIdentitas } from './js/identitas.js?v=20270102d'
-  import { doc, getDoc, setDoc, getDocs, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
+  import { doc, getDoc, setDoc, updateDoc, getDocs, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'
   import { DIVISIONS, DIVISION_META } from './js/utils.js'
-  import { banksCustomer, qrisCustomer, banksPemilikDivisi } from './js/pembayaran.js?v=20261116a'
+  import { banksCustomer, qrisCustomer, banksPemilikDivisi, lokasiPakaiPeta } from './js/pembayaran.js?v=20270102b'
   import { penerima, pemilikPerDivisi, normNama } from './js/kewajiban.js?v=20270102b'
 
   const WORKER_URL = 'https://harmoni-order-api.adhiitmuh.workers.dev'
@@ -409,7 +412,7 @@
   }
   function setBankTujuanUI(b) {
     const lama = b && b.terimaCustomer === undefined && b.rekeningDivisi === undefined
-    document.getElementById('bankCustomer').checked = !b || b.terimaCustomer !== false
+    document.getElementById('bankCustomer').checked = !!b && b.terimaCustomer !== false   // rekening baru: diatur lewat Peta pembayaran
     document.getElementById('bankPemilik').checked = !!b && (b.rekeningDivisi === true || (lama && getBankDivisions(b).length > 0))
     // Data lama: pembagian divisi dulu juga berlaku untuk pembayaran customer → bawa ke "Khusus order divisi"
     const custDiv = !b ? [] : Array.isArray(b.divisiCustomer) ? b.divisiCustomer : (lama ? getBankDivisions(b) : [])
@@ -665,41 +668,74 @@
       ${pm.length ? pm.map(baris).join('') : '<div style="color:rgba(3,69,67,.45)">— belum diatur (centang "Rekening Pemilik Divisi" + divisinya)</div>'}`
   }
 
-  // Peta pembayaran: rumus penerima() yang sama dengan Kewajiban Pemilik & Hak Saya
+  // Peta pembayaran: diatur langsung di sini (payment_info.peta & modalKe — lihat js/pembayaran-dasar.js).
+  // Kolom kewajiban memakai rumus penerima() yang sama dengan Kewajiban Pemilik & Hak Saya.
   let _pemilikSimpan = null
+  const noR = x => String(x || '').replace(/\s+/g, '')
   async function petaPembayaran() {
     const el = document.getElementById('petaBayar'); if (!el) return
     if (!_pemilikSimpan) _pemilikSimpan = await getDoc(doc(db, 'settings', 'pemilik_divisi')).then(x => x.exists() ? x.data() : {}).catch(() => ({}))
     const pemilik = pemilikPerDivisi(DIVISIONS, paymentInfo, _pemilikSimpan)
     const lokasi = Object.fromEntries(_lokasiList.map(l => [l.id, l]))
     const ctx = { info: paymentInfo, lokasi, pemilik }
-    const e = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    const e = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+    const rek = (paymentInfo.banks || []).filter(b => b.isActive !== false && b.bankName && b.accountNumber)
+    const opsi = (pilih, kosong) => `<option value="">${kosong}</option>` + rek.map(b => `<option value="${e(noR(b.accountNumber))}" ${noR(pilih) === noR(b.accountNumber) ? 'selected' : ''}>${e(b.bankName)} ${e(b.accountNumber)} · ${e(b.accountHolder)}</option>`).join('')
+    const peta = paymentInfo.peta || {}, modalKe = paymentInfo.modalKe || {}
     const urut = [..._lokasiList].sort((a, b) => (a.tipe === 'pusat' ? 0 : 1) - (b.tipe === 'pusat' ? 0 : 1) || String(a.nama).localeCompare(String(b.nama)))
-    el.innerHTML = urut.map(l => {
+    const bagianModal = `<details style="border:1px solid rgba(124,58,237,.25);border-radius:10px;margin-bottom:10px;background:#faf5ff" ${DIVISIONS.some(d => !banksPemilikDivisi(paymentInfo, d).length) ? 'open' : ''}>
+      <summary style="padding:10px 12px;cursor:pointer;font-weight:700;color:#7c3aed">👤 Modal dibayar ke rekening pemilik divisi</summary>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;padding:0 12px 12px">${DIVISIONS.map(d => {
+        const skrg = modalKe[d] || banksPemilikDivisi(paymentInfo, d)[0]?.accountNumber || ''
+        return `<label style="font-size:12px;font-weight:700;display:flex;flex-direction:column;gap:4px">${DIVISION_META[d].icon} ${e(DIVISION_META[d].label)} <span style="font-weight:400;color:rgba(3,69,67,.5)">pemilik: ${e(pemilik[d] || '—')}</span>
+          <select data-modal="${d}" style="font-size:12px">${opsi(skrg, '⚠ pilih rekening')}</select></label>` }).join('')}</div></details>`
+    el.innerHTML = (rek.length ? '' : '<div style="color:#b45309;margin-bottom:8px">⚠ Tambahkan dulu rekening di daftar Rekening Bank di atas.</div>') + bagianModal + urut.map(l => {
+      const p = peta[l.id] || {}, pakai = lokasiPakaiPeta(paymentInfo, l.id)
       let peringatan = 0
       const baris = DIVISIONS.map(d => {
         const ke = pemilik[d] || '—'
         const b = banksCustomer(paymentInfo, { lokasiId: l.id, division: d }).find(x => x.accountNumber)
-        const tf = b ? penerima({ metode: 'transfer_' + String(b.bankName || '').toLowerCase(), rekeningNo: String(b.accountNumber).replace(/\s+/g, ''), lokasiId: l.id, division: d }, ctx).nama : null
+        const tf = b ? penerima({ metode: 'transfer_' + String(b.bankName || '').toLowerCase(), rekeningNo: noR(b.accountNumber), lokasiId: l.id, division: d }, ctx).nama : null
         const tunai = penerima({ metode: 'cash', lokasiId: l.id, division: d }, ctx).nama
         const adaTujuan = banksPemilikDivisi(paymentInfo, d).length > 0
         const sel = (dari) => normNama(dari) === normNama(ke) ? '<span style="color:#059669">✓ langsung ke pemilik divisi</span>'
-          : `<span style="color:#7c3aed;font-weight:600">💸 ${e(dari)} → ${e(ke)} (modal)</span>${adaTujuan ? '' : ' <span style="color:#b45309">⚠ rekening tujuan modal belum diatur</span>'}`
+          : `<span style="color:#7c3aed;font-weight:600">💸 ${e(dari)} → ${e(ke)}</span>${adaTujuan ? '' : ' <span style="color:#b45309">⚠ rekening modal</span>'}`
         if (!b) peringatan++
-        if (b && normNama(tf) !== normNama(ke) && !adaTujuan) peringatan++
         return `<tr style="border-top:1px solid rgba(3,69,67,.07)">
           <td style="padding:6px 8px;white-space:nowrap">${DIVISION_META[d].icon} ${e(DIVISION_META[d].label)}<div style="font-size:11px;color:rgba(3,69,67,.5)">pemilik: ${e(ke)}</div></td>
-          <td style="padding:6px 8px">${b ? `🏦 ${e(b.bankName)} a.n. <b>${e(b.accountHolder)}</b>` : '<span style="color:#b45309">⚠ belum ada rekening — hanya tunai/QRIS</span>'}</td>
+          <td style="padding:6px 8px"><select data-lok="${e(l.id)}" data-div="${d}" style="font-size:12px;max-width:260px">${opsi(p[d], p._ ? '↳ ikut rekening lokasi' : (pakai ? '⚠ belum ada — pilih' : (b ? '(cara lama) ' + e(b.bankName + ' · ' + b.accountHolder) : '⚠ belum ada — pilih')))}</select></td>
           <td style="padding:6px 8px">${b ? sel(tf) : '—'}</td>
           <td style="padding:6px 8px">${sel(tunai)}</td></tr>`
       }).join('')
-      const pemilikLok = l.tipe === 'pusat' ? 'Pusat — tunai langsung diarahkan ke divisinya' : (l.pemilikNama || (l.divisiPemilik ? pemilik[l.divisiPemilik] : '') || '⚠ pemilik cabang belum dipilih (Lokasi Harmoni)')
+      const pemilikLok = l.tipe === 'pusat' ? 'Pusat — tunai diarahkan ke divisinya' : (l.pemilikNama || (l.divisiPemilik ? pemilik[l.divisiPemilik] : '') || '⚠ pemilik cabang belum dipilih (Lokasi Harmoni)')
       return `<details style="border:1px solid rgba(3,69,67,.1);border-radius:10px;margin-bottom:8px;background:#fff" ${peringatan ? 'open' : ''}>
-        <summary style="padding:10px 12px;cursor:pointer;font-weight:700;color:var(--green)">${l.tipe === 'pusat' ? '🏢' : l.tipe === 'cabang' ? '🏪' : '📍'} ${e(l.nama)} <span style="font-weight:400;color:rgba(3,69,67,.55)">· ${e(pemilikLok)}</span>${peringatan ? ` <span style="color:#b45309">· ⚠ ${peringatan} perlu diatur</span>` : ' <span style="color:#059669">· ✓ lengkap</span>'}</summary>
-        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:640px">
-          <thead><tr style="text-align:left;font-size:10px;color:rgba(3,69,67,.5);text-transform:uppercase;letter-spacing:.04em"><th style="padding:6px 8px">Divisi</th><th style="padding:6px 8px">Customer transfer ke</th><th style="padding:6px 8px">Transfer → kewajiban</th><th style="padding:6px 8px">Bayar tunai → kewajiban</th></tr></thead>
+        <summary style="padding:10px 12px;cursor:pointer;font-weight:700;color:var(--green)">${l.tipe === 'pusat' ? '🏢' : l.tipe === 'cabang' ? '🏪' : '📍'} ${e(l.nama)} <span style="font-weight:400;color:rgba(3,69,67,.55)">· ${e(pemilikLok)}</span>${peringatan ? ` <span style="color:#b45309">· ⚠ ${peringatan} divisi belum ada rekening</span>` : ' <span style="color:#059669">· ✓ lengkap</span>'}</summary>
+        <div style="padding:0 12px 8px;font-size:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>Rekening lokasi ini (semua divisi):</b>
+          <select data-lok="${e(l.id)}" data-div="_" style="font-size:12px;max-width:320px">${opsi(p._, l.tipe === 'pusat' ? '— tidak ada (tiap divisi dipilih sendiri) —' : '⚠ pilih rekening pemilik cabang')}</select></div>
+        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:680px">
+          <thead><tr style="text-align:left;font-size:10px;color:rgba(3,69,67,.5);text-transform:uppercase;letter-spacing:.04em"><th style="padding:6px 8px">Divisi</th><th style="padding:6px 8px">Customer transfer ke</th><th style="padding:6px 8px">Transfer → kewajiban modal</th><th style="padding:6px 8px">Bayar tunai → kewajiban modal</th></tr></thead>
           <tbody>${baris}</tbody></table></div></details>`
-    }).join('') + '<p style="font-size:11px;color:rgba(3,69,67,.5);margin-top:6px">Modal = jumlah dibayar × (harga modal ÷ harga jual). Order "milik pemilik divisi" diteruskan seluruhnya. Nama pemilik divisi diatur di Kewajiban Pemilik → 👤 Atur pemilik divisi.</p>'
+    }).join('') + '<p style="font-size:11px;color:rgba(3,69,67,.5);margin-top:6px">Pilihan tersimpan otomatis. Modal = jumlah dibayar × (harga modal ÷ harga jual); order "milik pemilik divisi" diteruskan seluruhnya. Nama pemilik divisi: Kewajiban Pemilik → 👤 Atur pemilik divisi.</p>'
+    el.querySelectorAll('select[data-lok]').forEach(x => x.onchange = async () => {
+      const peta = paymentInfo.peta = { ...(paymentInfo.peta || {}) }
+      const p = peta[x.dataset.lok] = { ...(peta[x.dataset.lok] || {}) }
+      if (x.value) p[x.dataset.div] = x.value; else delete p[x.dataset.div]
+      await simpanPeta()
+    })
+    el.querySelectorAll('select[data-modal]').forEach(x => x.onchange = async () => {
+      const m = paymentInfo.modalKe = { ...(paymentInfo.modalKe || {}) }
+      if (x.value) m[x.dataset.modal] = x.value; else delete m[x.dataset.modal]
+      await simpanPeta()
+    })
+  }
+  // Simpan peta (field peta & modalKe saja; setDoc merge tidak menghapus key di dalam map, jadi map ditulis utuh)
+  async function simpanPeta() {
+    try {
+      await updateDoc(doc(db, 'settings', 'payment_info'), { peta: paymentInfo.peta || {}, modalKe: paymentInfo.modalKe || {} })
+      showAlert('Peta pembayaran disimpan ✓', 'success')
+    } catch (err) { showAlert('Gagal menyimpan: ' + err.message, 'error') }
+    try { cekRekening() } catch {}
+    petaPembayaran().catch(() => {})
   }
 
   window.closeBankForm = function() {
@@ -715,7 +751,7 @@
 
     const terimaCustomer = document.getElementById('bankCustomer').checked
     const rekeningDivisi = document.getElementById('bankPemilik').checked
-    if (!terimaCustomer && !rekeningDivisi) { showAlert('Pilih minimal satu: terima pembayaran customer atau rekening pemilik divisi', 'error'); return }
+    // Tanpa centang = rekening hanya terdaftar; pemakaiannya diatur di Peta pembayaran
     const divisions = rekeningDivisi ? readBankDivisions() : []
     if (rekeningDivisi && !divisions.length) { showAlert('Centang divisi yang modalnya dibayar ke rekening ini', 'error'); return }
     const lokasiIds = terimaCustomer ? readBankLokasiIds() : []

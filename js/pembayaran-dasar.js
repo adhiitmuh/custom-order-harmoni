@@ -27,7 +27,18 @@ const _locs = x => Array.isArray(x?.lokasiIds) ? x.lokasiIds : []
 const _lama = b => b?.terimaCustomer === undefined && b?.rekeningDivisi === undefined
 export const bankTerimaCustomer = b => b?.terimaCustomer !== false
 export const bankRekeningDivisi = b => b?.rekeningDivisi === true || (_lama(b) && _divs(b).length > 0)
+// Peta pembayaran (Pengaturan → 🗺️): payment_info.peta = { [lokasiId]: { _: noRek (rekening lokasi), [divisi]: noRek } },
+// payment_info.modalKe = { [divisi]: noRek pemilik divisi }. Lokasi yang sudah diatur di peta memakai peta;
+// yang belum tetap memakai pengaturan lama per rekening (centang lokasi/divisi).
+const _noRek = x => String(x || '').replace(/\s+/g, '')
+const _rekAktif = (info, no) => no ? (info?.banks || []).find(b => b.isActive !== false && b.bankName && _noRek(b.accountNumber) === _noRek(no)) : null
+export const lokasiPakaiPeta = (info, lokasiId) => !!(lokasiId && info?.peta?.[lokasiId] && Object.values(info.peta[lokasiId]).some(Boolean))
 export function banksCustomer(info, { lokasiId = '', division = '' } = {}) {
+  if (lokasiPakaiPeta(info, lokasiId)) {
+    const p = info.peta[lokasiId]
+    if (division) { const b = _rekAktif(info, p[division] || p._); return b ? [b] : [] }
+    return [...new Map(Object.values(p).map(no => _rekAktif(info, no)).filter(Boolean).map(b => [_noRek(b.accountNumber), b])).values()]
+  }
   return (info?.banks || []).filter(b => {
     if (b.isActive === false || !b.bankName || !bankTerimaCustomer(b)) return false
     const locs = _locs(b)
@@ -51,5 +62,8 @@ export function qrisCustomer(info, { lokasiId = '', division = '' } = {}) {
   })
 }
 // Rekening tujuan pembayaran modal/kewajiban ke pemilik divisi
-export const banksPemilikDivisi = (info, div) =>
-  (info?.banks || []).filter(b => b.isActive !== false && bankRekeningDivisi(b) && _divs(b).includes(div))
+export const banksPemilikDivisi = (info, div) => {
+  const b = _rekAktif(info, info?.modalKe?.[div])
+  if (b) return [b]
+  return (info?.banks || []).filter(b => b.isActive !== false && bankRekeningDivisi(b) && _divs(b).includes(div))
+}

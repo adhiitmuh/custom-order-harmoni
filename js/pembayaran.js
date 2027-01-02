@@ -7,8 +7,8 @@ import { doc, collection, Timestamp } from 'https://www.gstatic.com/firebasejs/1
 export const tglLokal = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export * from './pembayaran-dasar.js?v=20270102a'
-import { pisahMetode, grupMetode, banksCustomer, qrisCustomer } from './pembayaran-dasar.js?v=20270102a'
+export * from './pembayaran-dasar.js?v=20270102b'
+import { pisahMetode, grupMetode, banksCustomer, qrisCustomer } from './pembayaran-dasar.js?v=20270102b'
 // Kunci QRIS untuk laporan per rekening: "qris@<nama>"
 export const kunciQris = (q, i = 0) => String(q?.nama || `QRIS ${i + 1}`).replace(/@/g, '').trim()
 
